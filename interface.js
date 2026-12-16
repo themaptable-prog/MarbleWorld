@@ -122,6 +122,14 @@ const markup=`
                 </div>
                 <button id="fadeAbove" class="button" data-icon="layers" aria-pressed="false">Fade above</button>
                 <button id="layerGo" class="button" data-icon="frame">Go to layer</button>
+                <small class="layer-guide-label">Vertical guides</small>
+                <div class="panel-pair">
+                  <button id="guideUp" class="button" data-icon="up" aria-pressed="false" aria-label="Guides above all parts" title="Show vertical guides above parts"></button>
+                  <button id="guideDown" class="button" data-icon="down" aria-pressed="false" aria-label="Guides below all parts" title="Show vertical guides below parts"></button>
+                </div>
+                <button id="alignmentGuides" class="button" data-icon="top" aria-pressed="false" aria-label="Row / column guides" title="Extend the selected part’s rows and columns">Row / column</button>
+                <button id="highlightLayer" class="button" data-icon="frame" aria-pressed="false">Highlight layer</button>
+                <small id="alignmentLayer" hidden></small>
                 <button id="layerDetails" class="button" data-icon="tune">Visibility</button>
               </section>
             </div>
@@ -208,6 +216,7 @@ export function mountInterface(root){
       '<div class="fields"><label class="field inline">Show placement plane<input type="checkbox" id="showPlane"'+(view.showPlane?' checked':'')+'></label>'+
       '<label class="field">Parts above active layer<select id="aboveStyle">'+optionList(options,view.above)+'</select></label>'+
       '<label class="field">Parts below active layer<select id="belowStyle">'+optionList(options,view.below)+'</select></label>'+
+      '<label class="field">Vertical guide length in layers<input type="number" id="guideLength" min="1" max="12" value="'+view.guideLength+'"></label>'+
       '<label class="field">Unused support bricks<select id="supportStyle">'+optionList([['inherit','Follow layer style'],...options],view.support)+'</select></label>'+
       '<label class="field">Plane one layer above<select id="upperPlane">'+optionList(planeOptions,view.upperPlane)+'</select></label>'+
       '<label class="field">Plane one layer below<select id="lowerPlane">'+optionList(planeOptions,view.lowerPlane)+'</select></label>'+
@@ -215,6 +224,11 @@ export function mountInterface(root){
     for(const [id,prop] of [['aboveStyle','above'],['belowStyle','below'],['supportStyle','support'],['upperPlane','upperPlane'],['lowerPlane','lowerPlane'],['showPlane','showPlane']]){
       $(id).onchange=event=>game.setViewOption(prop,id==='showPlane'?event.target.checked:event.target.value);
     }
+    $('guideLength').onchange=event=>{
+      const value=event.target.valueAsNumber;
+      if(Number.isFinite(value))game.setViewOption('guideLength',Math.max(1,Math.min(12,Math.round(value))));
+      event.target.value=game.state().view.guideLength;
+    };
     $('theme').onchange=e=>game.setTheme(e.target.value);
   }
   function showLevel(){
@@ -315,24 +329,16 @@ export function mountInterface(root){
       };
     }
   }
-  function showGuides(id){
+  function showBelowPiece(id){
     const piece=game.state().world.pieces.find(item=>item.id===id);
     if(!piece||game.state().playing)return;
     const state=piece.guides??guideDefaults;
-    showDialog('Piece guides','<div class="fields">'+
-      '<label class="field inline">Grid lines above<input type="checkbox" data-guide="up"'+(state.up?' checked':'')+'></label>'+
-      '<label class="field inline">Grid lines below<input type="checkbox" data-guide="down"'+(state.down?' checked':'')+'></label>'+
-      '<label class="field">Guide length in layers<input type="number" min="1" max="12" data-guide="depth" value="'+state.depth+'"></label>'+
-      '<label class="field">Pieces below this footprint<select data-guide="below">'+optionList(Object.entries(belowViews),state.below)+'</select></label>'+
-      '<label class="field inline">Highlight or tint colour<input type="color" data-guide="color" value="'+state.color+'"></label>'+
+    showDialog('View below this piece','<div class="fields">'+
+      '<label class="field">Pieces below this footprint<select data-piece-view="below">'+optionList(Object.entries(belowViews),state.below)+'</select></label>'+
+      '<label class="field inline">Highlight or tint colour<input type="color" data-piece-view="color" value="'+state.color+'"></label>'+
       '</div>');
-    for(const input of dialog.querySelectorAll('[data-guide]')){
-      input.onchange=()=>{
-        const field=input.dataset.guide;
-        const value=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;
-        const changed=game.updateGuides(id,{[field]:value});
-        if(changed&&input.type==='number')input.value=changed[field];
-      };
+    for(const input of dialog.querySelectorAll('[data-piece-view]')){
+      input.onchange=()=>game.updateGuides(id,{[input.dataset.pieceView]:input.value});
     }
   }
   function showPortalLinks(id){
@@ -527,10 +533,10 @@ export function mountInterface(root){
     return wasOpen;
   }
   function update(model){
-    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,inspectSnaps,snapNote,previewReason,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
+    const {view,world,playing,complete,run,title,tool,selected,guideLayer,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,inspectSnaps,snapNote,previewReason,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
     catalogue?.update();
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):'';
-    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,inspectSnaps,snapNote,previewReason,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
+    const nextKey=JSON.stringify([guideLayer,view.guideUp,view.guideDown,view.alignmentGuides,view.highlightLayer,view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,inspectSnaps,snapNote,previewReason,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -552,6 +558,11 @@ export function mountInterface(root){
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
     canvas.classList.toggle('placing',!!tool?.armed&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
+    for(const name of ['guideUp','guideDown','alignmentGuides','highlightLayer']){
+      $(name).setAttribute('aria-pressed',String(view[name]));
+    }
+    $('alignmentLayer').hidden=!view.alignmentGuides&&!view.highlightLayer;
+    $('alignmentLayer').textContent='Layer '+guideLayer;
     $('showIgnored').checked=view.showIgnored;
     $('ignoredLegend').hidden=!view.showIgnored;
     $('fadeAbove').setAttribute('aria-pressed',view.above==='transparent');
@@ -590,7 +601,7 @@ export function mountInterface(root){
         return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
       });
     };
-    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,portal:showPortalLinks,repeat:showRepeat,guides:showGuides,showParts,hideParts,rotateDirection,rememberRotate,reserved});
+    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,portal:showPortalLinks,repeat:showRepeat,belowPiece:showBelowPiece,showParts,hideParts,rotateDirection,rememberRotate,reserved});
     bind('mainMenu',event=>{
       const open=$('mainMenuPanel').hidden;
       menu(open);
@@ -615,6 +626,9 @@ export function mountInterface(root){
     bind('layerUp',()=>game.setLayer(game.state().view.layer+1));
     bind('layerDown',()=>game.setLayer(game.state().view.layer-1));
     bind('fadeAbove',game.fadeAbove);bind('layerGo',showLevel);bind('layerDetails',showLayers);
+    for(const name of ['guideUp','guideDown','alignmentGuides','highlightLayer']){
+      bind(name,()=>game.setViewOption(name,!game.state().view[name]));
+    }
     $('showIgnored').addEventListener('change',event=>game.setViewOption('showIgnored',event.target.checked));
     $('actionLayout').addEventListener('change',event=>{
       layout=event.target.value;

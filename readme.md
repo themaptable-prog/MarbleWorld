@@ -59,7 +59,7 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 | Portals | Place an **Entry portal brick** and an **Exit portal brick**. Use the placed piece’s **Portal link** action to pair them. The entry accepts one side or a fall from above. The exit supports local arrivals from above or the side, and releases out the side or through the bottom. |
 | Catch plates | The 2 × 2 plate drains to one side. The 3 × 3 plate drains through its centre. Stack the drain’s mounting seat above a brick or another compatible section of the run. |
 | Elevator | Raises one marble one layer, releases it towards the selected side, and returns for the queue. Use a downhill approach or a conveyor where marbles would otherwise come to rest before reaching it. |
-| Loop | Uses a 3 × 2 footprint over 3 layers. The two ends face the same side. A slow marble rolls back or falls. |
+| Loop | Uses a 3 × 2 footprint over 3 layers and reserves 12 cells. Both ground approaches travel left to right. The entry is on the lower row and the exit is on the upper row. A slow marble rolls back or falls. Loops placed in earlier saves retain their original endpoints. |
 | Split and gathering ramps | The split drops one layer before choosing either of two exits a second layer down. The gathering ramp takes two higher entries and queues them into one lower exit. Its centre has a mounting seat. |
 | Conveyors | The brick and flat path give marbles forward motion. The uphill versions climb one level, with a straight and a quarter-turn option. Mirror the turn to change its handedness. |
 
@@ -67,9 +67,13 @@ A **connection** joins marble paths. A **mounting seat** is the contact point wh
 
 Click the selected card in **Parts** again to close it and disengage placement. On desktop, if moving back into the picker disarmed placement, clicking the card re-arms it.
 
-## Piece guides
+## Layer guides and alignment
 
-Select a brick or path and open **Height → Piece guides**. Turn on grid lines above or below its footprint, then set how many layers they reach. The same menu controls the display of pieces directly beneath the footprint. Highlight and Tint use the selected colour. These view settings are saved with the selected piece and applied while it is selected.
+Open **Layers** to turn the vertical guides above and below all visible bricks and paths on or off independently. Set their length under **Layers → Visibility**. The switches are view preferences and work with an empty selection.
+
+Turn on **Row / column guides** to extend the selected or previewed part’s grid rows and columns across the board. **Highlight layer** marks other parts that occupy its layer. With an empty selection, **Highlight layer** uses the active build layer. The panel shows the layer used for alignment.
+
+For a local view beneath a piece, select it and open **Height → View below this piece**. This keeps the selected footprint’s tint, outline or visibility settings separate from the global guides.
 
 ## Rendering large courses
 

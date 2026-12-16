@@ -1,4 +1,5 @@
 import {active,edges,optionValue,parts,plateSurface} from './world.js';
+import {trackSection} from './track-geometry.js';
 
 const TAU=Math.PI*2;
 const ring=(x,y,z,r,n=32)=>Array.from({length:n},(_,i)=>{
@@ -15,7 +16,7 @@ const box=(x,y,bottom,sx,sy,sz,ink='body')=>{
   })];
 };
 const trackTrim=new WeakMap();
-const shapes=new Map(),verticalSurfaces=new WeakMap();
+const shapes=new Map();
 
 function plateFaces(part,detail){
   const centre=part.plateSize===2?.5:0,radius=part.plateSize*.493;
@@ -110,17 +111,6 @@ export function liftPlatform(height){
   return platformFaces.map(({points,ink})=>face(points.map(([x,y,z])=>[x,y,z+height]),ink));
 }
 
-export function trackSection(path,index,width,depth,vertical=null){
-  const [x,y,z]=path[index],previous=path[Math.max(0,index-1)],next=path[Math.min(path.length-1,index+1)];
-  const dx=next[0]-previous[0],dy=next[1]-previous[1],dz=next[2]-previous[2];
-  if(vertical==='stacked')return [x,y+width,z+depth];
-  if(vertical==='loop'&&(z>0.0001||(Math.abs(y)<.001&&dx>=0))){
-    const norm=Math.hypot(dx,dz)||1;
-    return [x-depth*dz/norm,y+width,z+depth*dx/norm];
-  }
-  const norm=Math.hypot(dx,dy)||1;
-  return [x-width*dy/norm,y+width*dx/norm,z+depth];
-}
 export function beltFaces(part){
   if(trackTrim.has(part))return trackTrim.get(part);
   const line=part.points;
@@ -142,35 +132,10 @@ export function beltFaces(part){
 export const bumperFaces=[face([[-.12,-.21,-.14],[.12,-.21,-.14],[.12,.21,-.14],[-.12,.21,-.14]],'accent')];
 
 export function marblePosition(ball,elevation){
-  if(ball.mode!=='route'||ball.piece.kind!=='loop'||ball.pos[2]<=ball.piece.z+1.16){
-    return [ball.pos[0],ball.pos[1],ball.pos[2]+elevation];
-  }
-  const {r}=ball.piece;
-  const angle=r*Math.PI/2,side=[Math.cos(angle),Math.sin(angle),0];
-  const tangent=ball.tangent??side;
-  const dx=tangent[0]*side[0]+tangent[1]*side[1],dz=tangent[2];
-  const sign=ball.entry===1?-1:1;
-  const scale=sign*elevation/(Math.hypot(dx,dz)||1);
-  return [ball.pos[0]-side[0]*dz*scale,ball.pos[1]-side[1]*dz*scale,ball.pos[2]+dx*scale];
+  const up=ball.mode==='route'?ball.surfaceNormal:null;
+  return up?ball.pos.map((value,axis)=>value+up[axis]*elevation):
+    [ball.pos[0],ball.pos[1],ball.pos[2]+elevation];
 }
 
 export const gatherMount=box(0,0,-1.98,.82,.82,.76,'body');
 
-export function verticalFaces(part,detail){
-  const levels=verticalSurfaces.get(part)??[null,null],level=Number(detail);
-  if(levels[level])return levels[level];
-  const path=part.points,faces=[];
-  const vertical=part.type==='loop'?'loop':'stacked';
-  const profile=[[-.366,0],[-.31,-.085],[-.19,-.19],[0,-.231],[.19,-.19],[.31,-.085],[.366,0],[.366,-.27],[-.366,-.27]];
-  const sections=path.map((_,i)=>profile.map(([width,depth])=>trackSection(path,i,width,depth,vertical)));
-  const stride=detail?2:4;
-  for(let i=0;i<path.length-1;i+=stride){
-    const a=sections[i],b=sections[Math.min(i+stride,path.length-1)];
-    profile.forEach((_,j)=>{
-      const k=(j+1)%profile.length;
-      faces.push(face([a[j],b[j],b[k],a[k]],j>=1&&j<=4?'dark':'body'));
-    });
-  }
-  levels[level]=faces;verticalSurfaces.set(part,levels);
-  return faces;
-}

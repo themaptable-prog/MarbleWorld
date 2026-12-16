@@ -1,4 +1,4 @@
-import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults, localShape, compatibleRoles, sideNames} from './world.js';
+import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults, layerGuideDefaults, localShape, compatibleRoles, sideNames} from './world.js';
 import {Board, camera} from './render.js';
 import {sampleCourses} from './courses.js';
 
@@ -18,11 +18,12 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   let map=indexes(world.pieces), title=typeof cached?.title==='string'?cached.title:'Cloud Run';
   let saves=loadStorage(libraryKey,[]);
   if(!Array.isArray(saves))saves=[];
-  const view={layer:0,showPlane:true,top:false,rotation:0,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,scale:58,panX:0,panY:0,placing:false};
+  const view={layer:0,showPlane:true,top:false,rotation:0,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,...layerGuideDefaults,scale:58,panX:0,panY:0,placing:false};
   const preferences=cached?.view;
   if(preferences){
     if(Number.isInteger(preferences.layer))view.layer=clamp(preferences.layer,-10000,10000);
-    for(const k of ['showPlane','top','connections','showIgnored'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    for(const k of ['showPlane','top','connections','showIgnored','guideUp','guideDown','alignmentGuides','highlightLayer'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    if(Number.isInteger(preferences.guideLength))view.guideLength=clamp(preferences.guideLength,1,12);
     if(Number.isInteger(preferences.rotation))view.rotation=rotation(preferences.rotation);
     if(['solid','dim','transparent','outline','hidden'].includes(preferences.above))view.above=preferences.above;
     if(['solid','dim','transparent','outline','hidden'].includes(preferences.below))view.below=preferences.below;
@@ -54,8 +55,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function storeWorld(){
     clearTimeout(persistTimer);
     try{
-      const {layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored}=view;
-      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored}}));
+      const {layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored,
+        guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}=view;
+      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored,guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}}));
       storageHealthy=true;
     }catch{
       if(storageHealthy)notice('Autosave is unavailable. Export to save a copy.');
@@ -621,6 +623,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function state(){
     return {
       world, view, title, saves, revision, selected:current(), tool, renderer:board.renderer, multi, selectedCount:batch.size, selectionKey:[...batch].join(','), copying:!!copyGroup, brush,
+      guideLayer:current()?.z??preview?.piece.z??view.layer,
       canPlace:!!preview?.valid, anchored:!!preview?.anchored, touchArmed,
       canUndo:!playing&&history.length>0, canRedo:!playing&&future.length>0,
       playing, complete, panModifier:spaceHeld, dragging:dragged&&panning||!!pieceDrag?.moved,
@@ -1102,6 +1105,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       showPlane:[true,false],
       connections:[true,false],
       showIgnored:[true,false],
+      guideUp:[true,false],guideDown:[true,false],alignmentGuides:[true,false],highlightLayer:[true,false],
+      guideLength:Array.from({length:12},(_,i)=>i+1),
       support:['inherit','solid','dim','transparent','outline','hidden'],
       upperPlane:['off','grid','tint','outline'],lowerPlane:['off','grid','tint','outline']
     };

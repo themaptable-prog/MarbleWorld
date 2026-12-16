@@ -1,7 +1,7 @@
 import {parts, MARBLE_RADIUS, routingMarks, makePiece, localShape} from './world.js';
-import {machineFaces,trackSection,beltFaces,bumperFaces,liftPlatform,marblePosition,gatherMount} from './machine-geometry.js';
+import {machineFaces,beltFaces,bumperFaces,liftPlatform,marblePosition,gatherMount} from './machine-geometry.js';
 
-const grooveWidth=.344, grooveDepth=.232;
+import {grooveWidth,grooveDepth,trackOptions,trackSurfaces} from './track-geometry.js';
 export const marbleElevation=MARBLE_RADIUS-grooveDepth;
 const tau=2*Math.PI;
 const rgb=color=>[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255);
@@ -97,36 +97,9 @@ function blockMesh(kind,mask,detail){
   return mesh.vertices;
 }
 
-function trackMesh(points,detail,vertical=null){
+function trackMesh(path,options){
   const mesh=meshGeometry();
-  const increments=detail?8:5;
-  const width=.366;
-  const section=points.map((_,i)=>{
-    const at=(offset,height)=>trackSection(points,i,offset,height,vertical);
-    const profile=[at(-width,0)];
-    for(let n=0;n<=increments;n++){
-      const t=(n/increments-.5)*Math.PI;
-      profile.push(at(grooveWidth*Math.sin(t),-grooveDepth*Math.cos(t)));
-    }
-    profile.push(at(width,0),at(width,-.27),at(-width,-.27));
-    return profile;
-  });
-  for(let i=1;i<section.length;i++){
-    if(!detail&&i%3&&i!==section.length-1)continue;
-    const a=section[detail?i-1:Math.floor((i-1)/3)*3],b=section[i];
-    for(let j=0;j<a.length;j++){
-      const k=(j+1)%a.length;
-      mesh.quad(a[j],b[j],b[k],a[k]);
-    }
-  }
-  for(const [i,line] of [[0,section[0]],[1,section.at(-1)]]){
-    const base=line.at(-1),far=line.at(-2);
-    for(let j=0;j<line.length-3;j++){
-      const a=line[j],b=line[j+1];
-      const floorA=[a[0],a[1],base[2]],floorB=[b[0],b[1],far[2]];
-      mesh.quad(a,b,floorB,floorA,!!i);
-    }
-  }
+  for(const {points} of trackSurfaces(path,options))mesh.quad(...points);
   return mesh.vertices;
 }
 
@@ -241,7 +214,7 @@ function modelFor(key){
   if(kind==='dropMark')return markMesh('dropPoint',0,false,Number(direction));
   const part=parts[kind];
   return part.brick?blockMesh(kind,Number(mask),detail==='1'):
-    (part.branches??[localShape({kind,turnDrop:Number(mask)}).points]).flatMap(path=>trackMesh(path,detail==='1',part.type==='loop'?'loop':part.type==='stackedTurn'?'stacked':null));
+    (part.branches??[localShape({kind,turnDrop:Number(mask)}).points]).flatMap((path,index)=>trackMesh(path,trackOptions(part,detail==='1',index)));
 }
 
 export function createGpu(canvas){

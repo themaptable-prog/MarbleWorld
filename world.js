@@ -1,3 +1,6 @@
+import {gridLoopPath,loopCells} from './loop-layout.js';
+import {trackFrames,unit} from './track-geometry.js';
+
 export const colors = [
   '#fa7060','#f99748','#ffca55','#f5e46e','#a7d85e','#56bb76','#42c4a3','#38b8bf','#54c7ed','#5993ef',
   '#626ee7','#9580ec','#b68ce5','#e58ad1','#f482a9','#fff5dc','#d7dfea','#8295a9','#4a5071','#28304e'
@@ -74,14 +77,12 @@ const slopeCells=(length,drop)=>row(length).flatMap(([x])=>{
 const longRamp=drop=>flat(3).map(([x,y])=>[x,y,-(x+.5)*drop/3]);
 const climbingTurn=descent(bend(1),-1);
 const splitEntry=descent(line(west,[1,0,0],22));
-const splitArm=hand=>Array.from({length:25},(_,i)=>{
-  const t=i/24;
-  return [1+.30*Math.sin(Math.PI*t)**2,hand*1.5*t,-1-smooth(t)];
-});
+const splitArm=hand=>bezier([1,0],[1.25,0],[.98,hand*.62],[1,hand*1.5],24)
+  .map(([x,y],i)=>[x,y,-1-smooth(i/24)]);
 const splitBranches=[splitArm(-1),splitArm(1)];
 const splitPaths=splitBranches.map(branch=>flatten(splitEntry,branch));
 // Two approaches meet at the lower outlet. The mounting seat lies under the join.
-const gatherArm=hand=>bezier([0,hand*1.5],[0,hand*.64],[-.22,hand*.20],[0,0],24)
+const gatherArm=hand=>bezier([0,hand*1.5],[0,hand*.64],[-.28,0],[0,0],24)
   .map(([x,y],i)=>[x,y,-smooth(i/24)]);
 const gatherBranches=[gatherArm(-1),gatherArm(1)];
 const gatherOutlet=line([0,0,-1],[.5,0,-1]);
@@ -145,18 +146,22 @@ export const parts = {
   elevator:{...brick('Elevator brick','One marble at a time · rises 1 level',colors[1],'elevator',[
     {...p(west,0),role:'in'},...edges.map(([x,y],heading)=>({...p([x,y,1],heading),role:'out'}))
   ],line(west,[0,0,-.08])),cells:[[0,0,0],[0,0,1]],settings:elevatorSettings,group:'special'},
-  loop:specialTrack('Loop path','Same-level return · 3 levels high',colors[11],'loop',[loopPoints],levelCells(turnCells(3),3),[
+  loopGrid:specialTrack('Loop path','3 × 2 footprint · 3 layers',colors[11],'loop',[gridLoopPath],loopCells,[
+    p(gridLoopPath[0],0),p(gridLoopPath.at(-1),2)
+  ],{rollUntil:Infinity}),
+  loop:specialTrack('Loop path (previous shape)','Same-level return · 3 levels high',colors[11],'loop',[loopPoints],levelCells(turnCells(3),3),[
     p(loopPoints[0],0),p(loopPoints.at(-1),0)
-  ]),
+  ],{rollUntil:100,legacy:true}),
   split:specialTrack('Split ramp','Randomly chooses one of two downhill exits',colors[13],'split',[splitEntry,...splitBranches],[
     [0,0,0],[0,0,-1],[1,0,-1],[1,0,-2],[1,-1,-1],[1,-1,-2],[1,1,-1],[1,1,-2]
-  ],[{...p(west,0),role:'in'},...splitBranches.map((branch,i)=>({...p(branch.at(-1),i?3:1),role:'out'}))]),
+  ],[{...p(west,0),role:'in'},...splitBranches.map((branch,i)=>({...p(branch.at(-1),i?3:1),role:'out'}))],
+  {channelCaps:[[true,false],[false,true],[false,true]]}),
   gather:specialTrack('Gathering ramp brick','Two entries merge into one lower outlet',colors[12],'gather',[...gatherBranches,gatherOutlet],[
     [0,-1,0],[0,-1,-1],[0,1,0],[0,1,-1],[0,0,-1]
   ],[
     ...gatherPaths.map((branch,i)=>({...p(branch[0],i?3:1),role:'in'})),
     {...p([.5,0,-1],2),role:'out'}
-  ],{mount:[0,0,-2],structural:true}),
+  ],{mount:[0,0,-2],structural:true,channelCaps:[[true,false],[true,false],[false,true]]}),
   beltBrick:{...brick('Conveyor brick','Powered flat groove',colors[7],'belt',[{...p(west,0),role:'in'},{...p(east,2),role:'out'}],flat(1)),group:'special'},
   beltPath:specialTrack('Conveyor path','Powered flat path · 2 cells',colors[7],'belt',[flat(2)],row(2),[
     {...p(west,0),role:'in'},{...p(end(2),2),role:'out'}
@@ -340,15 +345,14 @@ export function starterWorld(blank=false){
   return world;
 }
 function isPaint(value){return typeof value==='string'&&/^#[\da-f]{6}$/i.test(value);}
-export const guideDefaults=Object.freeze({up:false,down:false,depth:3,below:'inherit',color:'#40b9e7'});
+export const guideDefaults=Object.freeze({below:'inherit',color:'#40b9e7'});
+export const layerGuideDefaults=Object.freeze({guideUp:false,guideDown:false,guideLength:3,alignmentGuides:false,highlightLayer:false});
 export const belowViews=Object.freeze({
   inherit:'Layer settings',highlight:'Highlight',tint:'Tint',solid:'Solid',
   dim:'Dim',transparent:'Transparent',outline:'Outline',hidden:'Hidden'
 });
 export function normalizeGuides(value={}){
-  const depth=Number.isFinite(value.depth)?clamp(Math.round(value.depth),1,12):guideDefaults.depth;
   return {
-    up:value.up===true,down:value.down===true,depth,
     below:Object.hasOwn(belowViews,value.below)?value.below:guideDefaults.below,
     color:isPaint(value.color)?value.color:guideDefaults.color
   };
@@ -369,7 +373,10 @@ export function parseWorld(value) {
     if(Number.isInteger(data.exits))piece.exits=data.exits&15;
     if(data.ccw===true)piece.ccw=true;
     if(data.mirrored===true)piece.mirrored=true;
-    if(data.guides&&typeof data.guides==='object')piece.guides=normalizeGuides(data.guides);
+    if(data.guides&&typeof data.guides==='object'){
+      const guides=normalizeGuides(data.guides);
+      if(guides.below!==guideDefaults.below||guides.color!==guideDefaults.color)piece.guides=guides;
+    }
     for(const {field} of parts[piece.kind].settings??[])piece[field]=normalizeSetting(piece.kind,field,data[field]);
     if(piece.kind==='portalIn'&&Number.isSafeInteger(data.portalTo)&&data.portalTo>0)piece.portalTo=data.portalTo;
     if(Number.isInteger(data.dropDirection)&&data.dropDirection>=-1&&data.dropDirection<4)piece.dropDirection=data.dropDirection;
@@ -426,17 +433,26 @@ export const routeFor = (piece,entry,exit,landing)=>{
   }
   return path.map(v=>worldPoint(piece,v));
 };
-function measure(points){
+function measure(points,normals=null){
   const distance=[0];
   for(let i=1;i<points.length;i++)distance.push(distance[i-1]+length3(points[i-1],points[i]));
-  return {points,distance,length:distance.at(-1)};
+  return {points,distance,length:distance.at(-1),normals};
 }
-function sample(route,at){
-  const {distance,points}=route;
+function sample(route,at,values=route.points){
+  const {distance}=route;
   const bounded=clamp(at,0,route.length);
-  let i=1;
-  while(i<distance.length-1&&distance[i]<bounded)i++;
-  return lerp(points[i-1],points[i],(bounded-distance[i-1])/(distance[i]-distance[i-1]||1));
+  let lo=1,hi=distance.length-1;
+  while(lo<hi){
+    const middle=Math.floor((lo+hi)/2);
+    if(distance[middle]<bounded)lo=middle+1;
+    else hi=middle;
+  }
+  return lerp(values[lo-1],values[lo],(bounded-distance[lo-1])/(distance[lo]-distance[lo-1]||1));
+}
+function loopNormals(piece,part,entry){
+  const origin=worldPoint(piece,[0,0,0]);
+  const normals=trackFrames(part.points,part.rollUntil).map(({up})=>worldPoint(piece,up).map((value,i)=>value-origin[i]));
+  return entry===1?normals.reverse():normals;
 }
 function landingRoutes(piece){
   const part=parts[piece.kind],{type}=part;
@@ -492,8 +508,10 @@ export class Run {
     }
     ball.piece=piece;ball.entry=entry;ball.exit=exit;ball.mode='route';ball.at=0;ball.velocity=speed;
     ball.next=exit===undefined?undefined:connects(portFor(piece,exit),this.index);
-    ball.route=measure(routeFor(piece,entry,exit,landing));
+    const normals=part.type==='loop'?loopNormals(piece,part,entry):null;
+    ball.route=measure(routeFor(piece,entry,exit,landing),normals);
     ball.pos=ball.route.points[0];
+    ball.surfaceNormal=normals?.[0];
   }
   portalRelease(ball){
     const target=this.index.byId.get(ball.piece.portalTo);
@@ -538,7 +556,7 @@ export class Run {
       }else{
         ball.exit=exit;ball.entry=undefined;ball.mode='route';ball.at=0;ball.velocity=1.7;
         ball.next=connects(target,this.index);
-        ball.route=measure(routeFor(piece,undefined,exit));ball.pos=ball.route.points[0];
+        ball.route=measure(routeFor(piece,undefined,exit));ball.pos=ball.route.points[0];ball.surfaceNormal=null;
       }
       lift.elapsed=0;lift.returning=true;
     }
@@ -642,7 +660,10 @@ export class Run {
         if(boosted&&ball.velocity<=0){ball.boosted=false;ball.velocity=0;}
         if(type==='belt')ball.velocity=Math.max(2.7,ball.velocity);
         if(type==='loop'&&ball.velocity<0&&Math.abs(tangent[2])<.035){ball.mode='stopped';ball.velocity=0;continue;}
-        if(type==='loop'&&ball.pos[2]>ball.piece.z+2.42&&ball.velocity**2<gravity*1.1){
+        const surfaceZ=ball.surfaceNormal?.[2]??1;
+        const unsupported=ball.piece.kind==='loopGrid'?surfaceZ<0&&ball.velocity**2<gravity*.78*-surfaceZ:
+          type==='loop'&&ball.pos[2]>ball.piece.z+2.42&&ball.velocity**2<gravity*1.1;
+        if(unsupported){
           this.fall(ball,0);
           [ball.vx,ball.vy,ball.vz]=tangent.map(component=>component*ball.velocity);
           continue;
@@ -662,6 +683,7 @@ export class Run {
         }
         ball.at=nextAt;
         ball.pos=sample(ball.route,ball.at);
+        if(ball.route.normals)ball.surfaceNormal=unit(sample(ball.route,ball.at,ball.route.normals));
         if(ball.velocity>0&&ball.at>=ball.route.length-.0001)this.finishRoute(ball);
         if(ball.velocity<0&&ball.at<=.0001)this.finishRoute(ball,true);
       }else if(ball.mode==='fall'){
@@ -743,6 +765,7 @@ function contactMotion(ball,normal){
       }else if(!atBoundary){
         ball.at=clamp(ball.at+projection*separation,0,ball.route.length);
         ball.pos=sample(ball.route,ball.at);
+        if(ball.route.normals)ball.surfaceNormal=unit(sample(ball.route,ball.at,ball.route.normals));
         ball.velocity=clamp(ball.velocity+projection*impulse,-maxSpeed,maxSpeed);
         if(Math.abs(ball.velocity)>.025)ball.mode='route';
       }

@@ -5,7 +5,7 @@ const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const step=(dy)=>clamp(Math.round(-dy/26),-32,32);
 
-export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,portal,repeat,guides,showParts,hideParts,rotateDirection,rememberRotate,reserved=()=>[]}){
+export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,portal,repeat,belowPiece,showParts,hideParts,rotateDirection,rememberRotate,reserved=()=>[]}){
   const overlay=document.createElement('div');
   overlay.className='build-controls';
   scene.append(overlay);
@@ -77,12 +77,12 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
     };
     const height={
       id:'height',label:'Height',icon:'move',effect:'height',
-      title:'Height. Drag to move up or down, or tap for height and guides.',
+      title:'Height. Drag to move up or down, or tap for height and view options.',
       children:()=>[
         action('raise','Raise','up',()=>game.movePart(1),'height'),
         action('lower','Lower','down',()=>game.movePart(-1),'height'),
         ...(canReplicate(piece.kind)?[{...action('repeat','Replicate','copy',()=>repeat(piece.id)),title:'Replicate along'}]:[]),
-        {...action('guides','Guides','frame',()=>guides(piece.id)),title:'Piece guides'}
+        {...action('below','Below','frame',()=>belowPiece(piece.id)),title:'View below this piece'}
       ],
       handle:{
         start:()=>{dragHeight=0;},
