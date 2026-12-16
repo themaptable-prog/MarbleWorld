@@ -1,12 +1,9 @@
-import {parts,rotation,sideNames} from './world.js';
+import {parts,rotation,sideNames,screenHeading} from './world.js';
 import {createMarkingMenu,HOLD_DELAY} from './marking-menu.js';
 
 const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const step=(dy)=>clamp(Math.round(-dy/26),-32,32);
-const sideLabel=(kind,index,orientation)=>parts[kind].brick
-  ? sideNames[rotation(parts[kind].ports[index].heading+orientation)]
-  : 'End '+(index+1);
 
 export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,notice,reserved=()=>[]}){
   const overlay=document.createElement('div');
@@ -49,12 +46,13 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
       ];
     }
     const field=type==='fall'?'mask':'exits';
-    const sides=()=>parts[piece.kind].ports.map((_,index)=>change(
-      'side'+index,sideLabel(piece.kind,index,piece.r),
-      piece[field]&(1<<index)?'check':'close',
-      ()=>game.configure(piece.id,field,piece[field]^(1<<index)),
-      !!(piece[field]&(1<<index))
-    ));
+    const sides=()=>parts[piece.kind].ports.map(({heading},index)=>{
+      const direction=rotation(heading+piece.r);
+      const {angle}=screenHeading(direction,game.state().view);
+      const toggle=change('side'+index,sideNames[direction],'heading',
+        ()=>game.configure(piece.id,field,piece[field]^(1<<index)),!!(piece[field]&(1<<index)));
+      return {...toggle,angle};
+    });
     if(type==='fall')return sides();
     return [
       {id:'exits',label:'Exits',icon:'connections',children:sides},
@@ -229,9 +227,9 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
       if(session.moving)game.finishPieceDrag(false);
       forward(session.down);session=null;forward(event);return;
     }
-    const {playing,tool,selected,panModifier}=game.state();
+    const {playing,tool,multi,brush,selected,panModifier}=game.state();
     const id=fromGrip?selected?.id:game.pickAt(event.clientX,event.clientY);
-    if(playing||tool||forwarded.size||event.button!==0||panModifier||event.shiftKey||event.altKey||!id){
+    if(playing||tool||multi||brush||forwarded.size||event.button!==0||panModifier||event.shiftKey||event.altKey||!id){
       forward(event);return;
     }
     const track={down:event,id,moving:false,held:false,x:event.clientX,y:event.clientY,fromGrip};
@@ -281,5 +279,6 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
   });
   canvas.addEventListener('wheel',event=>{event.preventDefault();game.wheel(event);},{passive:false});
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
+  scene.addEventListener('pointerleave',()=>{if(!forwarded.size)game.leaveTool();});
   return {render,refresh:()=>{if(frame)render(frame);}};
 }

@@ -1,3 +1,4 @@
+import {createGpu, marbleElevation} from './gpu-render.js';
 import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS } from './world.js';
 
 function worldPoint(piece,point){
@@ -144,7 +145,8 @@ export function camera(width,height,view){
   return {project,unproject,scale,top:view.top,rotation:view.rotation};
 }
 function layerPlane(c,cam,w,h,view){
-  if(!view.showPlane)return;
+  const mode=view.planeStyle??'solid';
+  if(!view.showPlane||mode==='off')return;
   const z=view.layer-.012, [midX,midY]=cam.unproject(w*.5,h*.57,z);
   const radius=clamp(Math.ceil(Math.min(w,h)/cam.scale*.40),4,24);
   const x=Math.round(midX), y=Math.round(midY);
@@ -153,12 +155,13 @@ function layerPlane(c,cam,w,h,view){
   const night=view.theme==='laser', dirt=view.theme==='construction';
   const plane=dirt?'#f1dbc3':night?'#4a4876':'#d9ebfc';
   const grid=dirt?'#d9bfa7':night?'#62618a':'#bad3eb';
-  if(!cam.top){
+  if(!cam.top&&mode==='solid'){
     const thickness=corners.map(([px,py])=>[px,py+Math.min(7,cam.scale*.09)]);
     polygon(c,[...corners,...[...thickness].reverse()],'#465a921e');
     polygon(c,thickness,night?'#292849':dirt?'#c8a68a':'#8cb4d6');
   }
-  polygon(c,corners,plane,night?'#8883b3':dirt?'#d6ac91':'#a4c3df',1.5);
+  polygon(c,corners,mode==='solid'||mode==='tint'?plane:undefined,night?'#8883b3':dirt?'#d6ac91':'#a4c3df',1.5);
+  if(mode==='outline')return;
   for(let i=-radius;i<=radius+1;i++){
     const gx=x+i-.5,gy=y+i-.5;
     path(c,[[gx,y0,z],[gx,y1,z]].map(cam.project),grid,1);
@@ -170,9 +173,8 @@ const brickHull=[[-.49,-.49,-.005],[.49,-.49,-.005],[.49,.49,-.005],[-.49,.49,-.
 const sideFaces=[
   [[-.49,.49],[-.49,-.49]], [[-.49,-.49],[.49,-.49]], [[.49,-.49],[.49,.49]], [[.49,.49],[-.49,.49]]
 ];
-const grooveWidth=.253;
-const grooveDepth=.176;
-const marbleElevation=MARBLE_RADIUS-grooveDepth;
+const grooveWidth=.344;
+const grooveDepth=.232;
 const profile=Array.from({length:11},(_,index)=>{
   const angle=(index/10-.5)*Math.PI;
   return [grooveWidth*Math.sin(angle),-grooveDepth*Math.cos(angle)];
@@ -267,8 +269,8 @@ function paintTrough(c,cam,piece,mesh,color){
 }
 function drawRibbon(c,cam,piece,points,color){
   const mesh=channel(points);
-  const left=ribbonEdges(points,-.285,0),right=ribbonEdges(points,.285,0);
-  const lowerLeft=ribbonEdges(points,-.285,-.215),lowerRight=ribbonEdges(points,.285,-.215);
+  const left=ribbonEdges(points,-.366,0),right=ribbonEdges(points,.366,0);
+  const lowerLeft=ribbonEdges(points,-.366,-.27),lowerRight=ribbonEdges(points,.366,-.27);
   const rim=hue(color,-.27);
   if(!cam.top){
     localPoly(c,cam,piece,ribbonHull(lowerLeft,lowerRight),hue(color,-.36));
@@ -285,14 +287,14 @@ function drawRibbon(c,cam,piece,points,color){
   paintTrough(c,cam,piece,mesh,color);
 }
 const branchPaths=[[-.5,0,0],[0,-.5,0],[.5,0,0],[0,.5,0]].map(point=>[point,[0,0,0]]);
-const wellOpening=disk(.295,0);
+const wellOpening=disk(.38,0);
 function brickChannel(points){
   const mesh=channel(points);
   if(!mesh.aperture)mesh.aperture=mesh.cavity.map(([x,y])=>[x,y,0]);
   return mesh;
 }
 function drawWell(c,cam,piece,color,shaft){
-  const profile=[wellOpening,disk(.244,-.13),disk(.226,-.19)];
+  const profile=[wellOpening,disk(.336,-.13),disk(.321,-.19)];
   localPoly(c,cam,piece,profile[0],hue(color,-.28),hue(color,-.30),.9);
   const [x,y]=cam.project(worldPoint(piece,[-.06,-.06,0]));
   const [cx,cy]=cam.project(worldPoint(piece,[0,0,-.12]));
@@ -310,7 +312,7 @@ function drawBrick(c,cam,piece,color){
   if(well)drawWell(c,cam,piece,color,part.type==='fall');
   for(const mesh of meshes)paintTrough(c,cam,piece,mesh,color);
   if(well){
-    const inside=disk(.232,-.13);
+    const inside=disk(.325,-.13);
     localPoly(c,cam,piece,inside,part.type==='fall'?hue(color,-.72):hue(color,-.30));
     if(part.type==='redirect')localPoly(c,cam,piece,disk(.074,-.105),hue(color,.18),hue(color,-.36),.8);
   }
@@ -376,7 +378,8 @@ function centerOf(piece){
   const points=piecePoints(piece);
   return points.reduce(([x,y,z],v)=>[x+v[0]/points.length,y+v[1]/points.length,z+v[2]/points.length],[0,0,0]);
 }
-const styleFor=(piece,view)=>{
+const styleFor=(piece,view,index)=>{
+  if(view.support&&view.support!=='inherit'&&index.supports?.has(piece.id))return view.support;
   const preference=piece.z>view.layer?view.above:piece.z<view.layer?view.below:'solid';
   return preference??'solid';
 };
@@ -387,6 +390,32 @@ function drawPiece(c,cam,piece,color,style){
     if(parts[piece.kind].brick)localPoly(c,cam,piece,brickHull,'#b3cae831','#53658c',1.4);
     else path(c,piecePoints(piece).map(cam.project),'#53658c',Math.max(1.5,cam.scale*.055));
     c.restore();return;
+  }
+  if(cam.scale<24){
+    const definition=parts[piece.kind];
+    if(!definition.brick){
+      const track=piecePoints(piece).map(cam.project);
+      path(c,track,hue(color,-.24),cam.scale*.65);
+      path(c,track,color,cam.scale*.32);
+      return;
+    }
+    const top=brickHull.map(v=>cam.project(worldPoint(piece,v)));
+    if(!cam.top){
+      const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,-1])));
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        if(top[i][0]>top[j][0])polygon(c,[top[i],top[j],lower[j],lower[i]],hue(color,i%2?-.17:-.29));
+      }
+    }
+    polygon(c,top,color);
+    if(definition.points){
+      const groove=definition.points.map(v=>cam.project(worldPoint(piece,v)));
+      path(c,groove,hue(color,-.31),Math.max(1,cam.scale*.21));
+    }else{
+      const center=cam.project(worldPoint(piece,[0,0,0]));
+      ellipse(c,center[0],center[1],cam.scale*.20,cam.scale*(cam.top?.20:.11),hue(color,-.35));
+    }
+    return;
   }
   if(parts[piece.kind].brick)drawBrick(c,cam,piece,color);
   else drawRibbon(c,cam,piece,parts[piece.kind].points,color);
@@ -425,19 +454,19 @@ function drawBall(c,cam,ball,t){
     const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+marbleElevation]));
     for(let i=1;i<points.length;i++){
       c.globalAlpha=i/points.length*.46;
-      path(c,[points[i-1],points[i]],ball.color,Math.max(1,r*i/points.length*.72));
+      path(c,[points[i-1],points[i]],ball.color,Math.max(1,r*i/points.length*.96));
     }
     c.globalAlpha=1;
   }
   if(ball.effect==='confetti'||ball.effect==='puff'){
     const phase=t*3+ball.pos[0]*1.5;
     for(let i=0;i<5;i++){
-      const a=phase+i*1.25,d=r*(1.3+(i%3)*.34);
+      const a=phase+i*1.25,d=r*(1.73+(i%3)*.45);
       const x=p[0]+Math.cos(a)*d,y=p[1]+Math.sin(a)*d*.65;
       if(ball.effect==='confetti'){
         c.fillStyle=['#fb8aa8','#ffdc76','#9d91ff','#68f4cf','#fff'][i];
-        c.fillRect(x,y,Math.max(1,r*.23),Math.max(1,r*.14));
-      }else simpleCircle(c,x,y,Math.max(1,r*(.32-i*.03)),'#b5c88b87');
+        c.fillRect(x,y,Math.max(1,r*.31),Math.max(1,r*.19));
+      }else simpleCircle(c,x,y,Math.max(1,r*(.43-i*.04)),'#b5c88b87');
     }
   }
   if(!cam.top&&ball.mode!=='fall')ellipse(c,p[0],p[1]+r*.76,r*.94,r*.26,'#28224640');
@@ -494,63 +523,165 @@ export function marbleDrawSlot(ball,index,cam,drawables,pieceSlots){
 export class Board {
   constructor(canvas){
     this.canvas=canvas;this.ctx=canvas.getContext('2d');this.hit=[];
+    const host=canvas.parentElement;
+    this.background=host?.querySelector('#terrain');
+    this.geometry=host?.querySelector('#geometry');
+    this.bg=this.background?.getContext('2d');
+    this.restoreRenderer();
+  }
+  restoreRenderer(){
+    this.gpu=createGpu(this.geometry);
+    this.renderer=this.gpu?'WebGL 2':'Canvas 2D';
+    if(this.geometry)this.geometry.hidden=!this.gpu;
   }
   size(){
     const box=this.canvas.getBoundingClientRect();
     this.width=box.width;this.height=box.height;
-    const dpr=Math.min(2,window.devicePixelRatio||1);
+    const dpr=Math.min(1.75,window.devicePixelRatio||1);
     const w=Math.round(box.width*dpr),h=Math.round(box.height*dpr);
-    if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
+    for(const layer of [this.canvas,this.background,this.geometry]){
+      if(layer&&(layer.width!==w||layer.height!==h)){layer.width=w;layer.height=h;}
+    }
     this.ctx.setTransform(dpr,0,0,dpr,0,0);
+    this.bg?.setTransform(dpr,0,0,dpr,0,0);
+  }
+  sceneBackground(c,world,cam,view,preview,effects){
+    const plane=effects.plane??view.layer,showPlane=view.showPlane&&!preview?.stack;
+    const stamp=[this.width,this.height,this.canvas.width,world.theme,cam.scale,view.panX,view.panY,cam.rotation,+cam.top,plane,showPlane,view.upperPlane,view.lowerPlane].join('|');
+    if(this.bg&&this.backgroundStamp===stamp)return;
+    this.backgroundStamp=stamp;
+    const layer=this.bg??c;
+    backdrop(layer,this.width,this.height,world.theme);
+    layerPlane(layer,cam,this.width,this.height,{...view,layer:plane,theme:world.theme,showPlane});
+    for(const [offset,planeStyle] of [[-1,view.lowerPlane],[1,view.upperPlane]]){
+      if(!planeStyle||planeStyle==='off')continue;
+      layer.save();layer.globalAlpha=planeStyle==='tint'?.36:.55;
+      layerPlane(layer,cam,this.width,this.height,{...view,layer:plane+offset,theme:world.theme,showPlane:true,planeStyle});
+      layer.restore();
+    }
+  }
+  viewItems(world,index,view,cam,effects){
+    const stamp=[this.width,this.height,view.scale,view.panX,view.panY,view.rotation,+view.top,view.layer,view.above,view.below,view.support].join('|');
+    const active=!!(effects.pieces?.size||effects.exiting?.length||effects.above!==undefined||effects.dragging||effects.moving||effects.paint);
+    if(!active&&this.viewCache?.stamp===stamp&&this.viewCache.index===index)return this.viewCache;
+    const make=(piece,visual,pickable)=>{
+      const style=styleFor(piece,view,index);
+      const fading=piece.z>view.layer&&effects.above!==undefined&&!(index.supports?.has(piece.id)&&view.support!=='inherit');
+      if(style==='hidden'&&!fading)return null;
+      const [x,y,depth]=cam.project(centerOf(visual)),pad=cam.scale*4;
+      if(x<-pad||x>this.width+pad||y<-pad||y>this.height+pad)return null;
+      const color=effects.paint?.ids.has(piece.id)?effects.paint.color:pieceColor(world,piece);
+      const opacity=fading?effects.above:(style==='transparent'?.25:1);
+      const moving=piece.id===effects.dragging||effects.moving?.has(piece.id);
+      const alpha=opacity*(visual.alpha??1)*(moving?.28:1);
+      return {piece,visual,style,x,y,depth,pickable,color:style==='dim'?hue(color,-.38):color,alpha};
+    };
+    const drawables=[];
+    for(const piece of world.pieces){
+      const item=make(piece,effects.pieces?.get(piece.id)??piece,true);
+      if(item)drawables.push(item);
+    }
+    for(const visual of effects.exiting??[]){
+      const item=make(visual,visual,false);
+      if(item)drawables.push(item);
+    }
+    drawables.sort((a,b)=>a.depth-b.depth);
+    const hit=drawables.filter(item=>item.pickable&&item.style!=='hidden');
+    const pieceSlots=new Map();
+    drawables.forEach((item,i)=>{if(item.pickable)pieceSlots.set(item.piece.id,i);});
+    const model={
+      stamp,index,drawables,hit,pieceSlots,
+      solids:drawables.filter(item=>item.style!=='outline').map(item=>({piece:item.visual,color:item.color,alpha:item.alpha})),
+      outlines:drawables.filter(item=>item.style==='outline')
+    };
+    if(!active)this.viewCache=model;
+    return model;
+  }
+  drawCanvasPieces(c,cam,model,balls,index,time){
+    const paint=(context,{visual,style,alpha,color})=>{
+      context.save();context.globalAlpha=alpha;
+      drawPiece(context,cam,visual,color,style==='hidden'?'solid':style);
+      context.restore();
+    };
+    let clip;
+    // At a fixed camera, reuse the board raster and only composite the region
+    // around moving marbles. Replay that region in the original depth order.
+    if(balls.length&&model.drawables.length>300&&model===this.viewCache&&this.bg){
+      this.pieceRaster??=typeof OffscreenCanvas==='function'?new OffscreenCanvas(1,1):document.createElement('canvas');
+      const raster=this.pieceRaster;
+      if(this.rasterModel!==model||raster.width!==this.canvas.width||raster.height!==this.canvas.height){
+        raster.width=this.canvas.width;raster.height=this.canvas.height;
+        const context=raster.getContext('2d');
+        context.setTransform(raster.width/this.width,0,0,raster.height/this.height,0,0);
+        for(const item of model.drawables)paint(context,item);
+        this.rasterModel=model;
+      }
+      const bounds=[Infinity,Infinity,-Infinity,-Infinity],padding=cam.scale*1.25+12;
+      for(const ball of balls)for(const point of [ball.pos,...ball.trail]){
+        const [x,y]=cam.project(point);
+        bounds[0]=Math.min(bounds[0],x-padding);bounds[1]=Math.min(bounds[1],y-padding);
+        bounds[2]=Math.max(bounds[2],x+padding);bounds[3]=Math.max(bounds[3],y+padding);
+      }
+      const [left,top,right,bottom]=bounds;
+      c.drawImage(raster,0,0,this.width,this.height);
+      if(left>this.width||top>this.height||right<0||bottom<0)return;
+      const box=[Math.max(0,Math.floor(left)),Math.max(0,Math.floor(top)),Math.min(this.width,Math.ceil(right)),Math.min(this.height,Math.ceil(bottom))];
+      c.save();c.beginPath();c.rect(box[0],box[1],box[2]-box[0],box[3]-box[1]);c.clip();
+      c.clearRect(0,0,this.width,this.height);
+      clip=box;
+    }
+    const groups=new Map();
+    for(const ball of balls){
+      const slot=marbleDrawSlot(ball,index,cam,model.drawables,model.pieceSlots);
+      if(!groups.has(slot))groups.set(slot,[]);
+      groups.get(slot).push(ball);
+    }
+    const pad=cam.scale*4;
+    for(let i=0;i<=model.drawables.length;i++){
+      const group=groups.get(i);
+      if(group){
+        group.sort((a,b)=>cam.project(a.pos)[2]-cam.project(b.pos)[2]);
+        for(const ball of group)drawBall(c,cam,ball,time);
+      }
+      const item=model.drawables[i];
+      if(item&&(!clip||item.x+pad>=clip[0]&&item.x-pad<=clip[2]&&item.y+pad>=clip[1]&&item.y-pad<=clip[3])){
+        paint(c,item);
+      }
+    }
+    if(clip)c.restore();
   }
   draw(world,index,view,run,preview,selected,hoverPort,time,effects={}){
     if(!this.width||!this.height)return;
     const c=this.ctx;
     const cam=camera(this.width,this.height,view);this.cam=cam;
-    backdrop(c,this.width,this.height,world.theme);
-    layerPlane(c,cam,this.width,this.height,{...view,layer:effects.plane??view.layer,theme:world.theme,showPlane:view.showPlane&&!preview?.stack});
-    const items=world.pieces.map(piece=>({piece,visual:effects.pieces?.get(piece.id)??piece,style:styleFor(piece,view),pickable:true}));
-    for(const visual of effects.exiting??[])items.push({piece:visual,visual,style:styleFor(visual,view),pickable:false});
-    const drawables=[];
-    for(const item of items){
-      const {piece,visual,style}=item;
-      const fading=piece.z>view.layer&&effects.above!==undefined;
-      if(style==='hidden'&&!fading)continue;
-      const [x,y,depth]=cam.project(centerOf(visual)),pad=cam.scale*4;
-      if(x>=-pad&&x<=this.width+pad&&y>=-pad&&y<=this.height+pad)drawables.push({...item,depth,fading});
+    if(this.bg)c.clearRect(0,0,this.width,this.height);
+    this.sceneBackground(c,world,cam,view,preview,effects);
+    const model=this.viewItems(world,index,view,cam,effects);
+    this.hit=model.hit;
+    const previewParts=preview?.pieces??(preview?[preview.piece]:[]);
+    const balls=run?.balls??[];
+    let gpu=false;
+    if(this.gpu){
+      const ghosts=previewParts.map(piece=>({piece,color:preview.valid?pieceColor(world,piece):'#eb5a7e',alpha:preview.valid?.64:.48}));
+      gpu=this.gpu.draw(view,this.width,this.height,model,model.solids,ghosts,balls,time);
+      this.geometry.hidden=!gpu;
+      this.renderer=gpu?'WebGL 2':'Canvas 2D';
     }
-    drawables.sort((a,b)=>a.depth-b.depth);
-    this.hit=drawables.filter(item=>item.pickable&&item.style!=='hidden');
-    const pieceSlots=new Map();
-    drawables.forEach((item,i)=>{if(item.pickable)pieceSlots.set(item.piece.id,i);});
-    const groups=new Map();
-    for(const ball of run?.balls??[]){
-      const slot=marbleDrawSlot(ball,index,cam,drawables,pieceSlots);
-      if(!groups.has(slot))groups.set(slot,[]);
-      groups.get(slot).push(ball);
-    }
-    for(let i=0;i<=drawables.length;i++){
-      const balls=groups.get(i);
-      if(balls){
-        balls.sort((a,b)=>cam.project(a.pos)[2]-cam.project(b.pos)[2]);
-        for(const ball of balls)drawBall(c,cam,ball,time);
+    if(gpu){
+      for(const item of model.outlines)drawPiece(c,cam,item.visual,item.color,'outline');
+    }else{
+      this.drawCanvasPieces(c,cam,model,balls,index,time);
+      if(preview){
+        c.save();c.globalAlpha=preview.valid?.7:.52;
+        for(const piece of previewParts)drawPiece(c,cam,piece,preview.valid?pieceColor(world,piece):'#eb5a7e','solid');
+        c.restore();
       }
-      if(i===drawables.length)break;
-      const {piece,visual,style,fading}=drawables[i];
-      c.save();
-      const alpha=fading?effects.above:style==='transparent'?.25:1;
-      c.globalAlpha=alpha*(visual.alpha??1)*(piece.id===effects.dragging ? .28 : 1);
-      const color=pieceColor(world,piece);
-      drawPiece(c,cam,visual,style==='dim'?hue(color,-.38):color,style==='hidden'?'solid':style);
-      c.restore();
     }
     if(selected)framePiece(c,cam,effects.pieces?.get(selected.id)??selected,'selected');
-    if(preview){
-      c.save();c.globalAlpha=preview.valid?.7:.52;
-      for(const piece of preview.pieces??[preview.piece])drawPiece(c,cam,piece,preview.valid?pieceColor(world,piece):'#eb5a7e','solid');
-      c.restore();
-      framePiece(c,cam,preview.piece,preview.valid?'preview':'invalid');
+    if(effects.selected?.size)for(const {piece} of this.hit){
+      if(effects.selected.has(piece.id))framePiece(c,cam,piece,'selected');
     }
+    if(preview)for(const piece of previewParts)framePiece(c,cam,piece,preview.valid?'preview':'invalid');
     this.targets=[];
     if(view.connections||view.placing||preview){
       const seen=new Set();
@@ -585,21 +716,46 @@ export class Board {
       c.restore();
     }
   }
-  at(x,y){
-    if(!this.cam)return undefined;
-    const {cam}=this;
-    const order=[...this.hit].reverse();
+  pickGrid(){
+    if(this.pickCache?.hit===this.hit)return this.pickCache.grid;
+    const grid=new Map(),{cam}=this,order=[...this.hit].reverse();
     const ordered=[...order.filter(i=>i.style==='solid'||i.style==='dim'),...order.filter(i=>i.style==='transparent'||i.style==='outline')];
     for(const {piece} of ordered){
-      const points=piecePoints(piece).map(cam.project);
-      if(parts[piece.kind].brick){
-        if(contains(points,x,y))return piece;
-        if(!cam.top){
-          const b=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,-1])));
-          for(let i=0;i<4;i++)if(contains([points[i],points[(i+1)%4],b[(i+1)%4],b[i]],x,y))return piece;
+      const path=piecePoints(piece).map(cam.project);
+      const polygons=parts[piece.kind].brick?[path]:[];
+      if(polygons.length&&!cam.top){
+        const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,-1])));
+        for(let i=0;i<4;i++){
+          const j=(i+1)%4;
+          polygons.push([path[i],path[j],lower[j],lower[i]]);
         }
+      }
+      const radius=polygons.length?0:Math.max(6,cam.scale*.30);
+      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+      for(const [x,y] of polygons.length?polygons.flat():path){
+        left=Math.min(left,x-radius);right=Math.max(right,x+radius);
+        top=Math.min(top,y-radius);bottom=Math.max(bottom,y+radius);
+      }
+      const entry={piece,path,polygons,radius};
+      for(let y=Math.floor(top/64);y<=Math.floor(bottom/64);y++){
+        for(let x=Math.floor(left/64);x<=Math.floor(right/64);x++){
+          const key=x+':'+y;
+          if(!grid.has(key))grid.set(key,[]);
+          grid.get(key).push(entry);
+        }
+      }
+    }
+    this.pickCache={hit:this.hit,grid};
+    return grid;
+  }
+  at(x,y){
+    if(!this.cam)return undefined;
+    const bucket=this.pickGrid().get(Math.floor(x/64)+':'+Math.floor(y/64))??[];
+    for(const {piece,path,polygons,radius} of bucket){
+      if(polygons.length){
+        if(polygons.some(polygon=>contains(polygon,x,y)))return piece;
       }else{
-        for(let i=1;i<points.length;i++)if(pointDistance([x,y],points[i-1],points[i])<Math.max(6,cam.scale*.24))return piece;
+        for(let i=1;i<path.length;i++)if(pointDistance([x,y],path[i-1],path[i])<radius)return piece;
       }
     }
     return undefined;

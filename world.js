@@ -2,7 +2,8 @@ export const colors = [
   '#fa7060','#f99748','#ffca55','#f5e46e','#a7d85e','#56bb76','#42c4a3','#38b8bf','#54c7ed','#5993ef',
   '#626ee7','#9580ec','#b68ce5','#e58ad1','#f482a9','#fff5dc','#d7dfea','#8295a9','#4a5071','#28304e'
 ];
-export const MARBLE_RADIUS = .21;
+export const MARBLE_RADIUS = .315;
+export const MAX_PARTS=20000;
 const marbleSpacing = MARBLE_RADIUS * 2 + .025;
 export const effects = ['plain','galaxy','trail','confetti','puff'];
 export const names = {plain:'Classic',galaxy:'Mini galaxy',trail:'Light trail',confetti:'Confetti',puff:'Fart puff'};
@@ -84,6 +85,12 @@ export const rotation = r=>((r%4)+4)%4;
 export function rotate(x,y,r) {
   switch(rotation(r)){case 1:return [-y,x];case 2:return [-x,-y];case 3:return [y,-x];default:return [x,y];}
 }
+export function screenHeading(heading,view){
+  const [a,b]=edges[heading];
+  const [x,y]=rotate(a,b,view.rotation);
+  const vector=view.top?[x,y]:[(x-y)*.866,(x+y)*.465];
+  return {vector,angle:Math.atan2(vector[1],vector[0])};
+}
 export const worldPoint = (piece,point)=>{
   const [x,y]=rotate(point[0],point[1],piece.r);
   return [piece.x+x,piece.y+y,piece.z+1+point[2]];
@@ -101,8 +108,9 @@ export const portsFor = piece=>parts[piece.kind].ports.map((_,i)=>portFor(piece,
 export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16});
 export const pieceColor=(world,piece)=>piece.color || world.palette[piece.kind] || parts[piece.kind].color;
 export function indexes(pieces) {
-  const cells=new Map(), ports=new Map(), columns=new Map();
+  const cells=new Map(), ports=new Map(), columns=new Map(), byId=new Map();
   for(const piece of pieces){
+    byId.set(piece.id,piece);
     for(const position of cellsFor(piece)) cells.set(key(...position),piece);
     for(const port of portsFor(piece)){
       const k=key(...port.at);
@@ -116,7 +124,15 @@ export function indexes(pieces) {
     }
   }
   for(const column of columns.values()) column.sort((a,b)=>b.z-a.z);
-  return {cells,ports,columns};
+  const index={cells,ports,columns,byId,supports:new Set()};
+  for(const piece of pieces){
+    if(!parts[piece.kind].brick)continue;
+    const above=cells.get(key(piece.x,piece.y,piece.z+1));
+    if(above&&parts[above.kind].brick&&above.kind!=='fall'&&!portsFor(piece).some(port=>connects(port,index))){
+      index.supports.add(piece.id);
+    }
+  }
+  return index;
 }
 export function connects(port, index) {
   if(!port.active)return undefined;
@@ -180,7 +196,7 @@ export function starterWorld(blank=false){
 function isPaint(value){return typeof value==='string'&&/^#[\da-f]{6}$/i.test(value);}
 export function parseWorld(value) {
   const input=value?.world??value;
-  if(!input||!Array.isArray(input.pieces)||input.pieces.length>2500)throw Error('Choose a valid Marble World file (up to 2,500 pieces).');
+  if(!input||!Array.isArray(input.pieces)||input.pieces.length>MAX_PARTS)throw Error('Choose a valid Marble World file (up to 20,000 pieces).');
   const result=starterWorld(true), occupied=new Set(),ids=new Set();
   for(const data of input.pieces){
     if(!data||!Object.hasOwn(parts,data.kind)||![data.x,data.y,data.z].every(n=>Number.isInteger(n)&&Math.abs(n)<=10000)) throw Error('A piece in this file has an invalid position or type.');

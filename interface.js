@@ -1,10 +1,15 @@
-import {parts, colors, effects, names, sideNames, rotation} from './world.js';
-import {drawIcon} from './render.js';
+import {parts, colors, effects, names, sideNames, rotation, screenHeading} from './world.js';
+import {createCatalogue} from './catalogue.js';
+import {sampleCourses} from './courses.js';
 import {createBuildControls} from './build-controls.js';
 import {bindDragHandle} from './marking-menu.js';
 import {layouts} from './control-layouts.js';
 
 const icons={
+  heading:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  moon:'<path d="M20.5 15.5A9 9 0 1 1 8.5 3.5 7.4 7.4 0 0 0 20.5 15.5Z"/>',
+  brush:'<path d="m14 13-3-3L18.6 3l2.4 2.4L14 13ZM9 12c-3-.5-4.5 2-4 4.5L3 20c6.5.5 10-2 8-6Z"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
   eyeOff:'<path d="m3 3 18 18M10.5 10.5a2.1 2.1 0 0 0 3 3M6.3 6.3C4.3 7.6 3 9.5 2 12c2 4.3 5.5 6.5 10 6.5 1.7 0 3.2-.3 4.5-1M10 5.7c.7-.1 1.3-.2 2-.2 4.5 0 8 2.2 10 6.5-.5 1-1 1.9-1.8 2.7"/>',
   eye:'<path d="M2 12c2-4.3 5.5-6.5 10-6.5s8 2.2 10 6.5c-2 4.3-5.5 6.5-10 6.5S4 16.3 2 12Z"/><circle cx="12" cy="12" r="2.6"/>',
@@ -39,6 +44,7 @@ const icons={
   check:'<path d="m5 12 4 4L19 6"/>'
 };
 const svg=(name)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
+const directionLabel=(heading,view)=>'<span class="direction-label" style="--heading:'+screenHeading(heading,view).angle+'rad">'+svg('heading')+sideNames[heading]+'</span>';
 const escapeText=text=>String(text).replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
 const markup=`
   <header class="app-header">
@@ -52,13 +58,15 @@ const markup=`
         <button id="files" class="button" data-icon="folder">World</button>
         <button id="marbles" class="button" data-icon="marble">Marbles</button>
         <button id="fullscreen" class="button" data-icon="fullscreen">Fullscreen</button>
+        <button id="darkMode" class="button" data-icon="moon" aria-pressed="false">Dark interface</button>
       </nav>
     </div>
-    <div class="header-actions" role="group" aria-label="Editing controls">
-      <button id="hand" aria-label="Select" class="button tool active" data-icon="pointer" title="Select or pan (Esc)"><span class="compact-label">Select</span></button>
+    <button id="courses" class="button course-title" type="button" data-icon="folder" title="Open courses">
+      <span class="course-heading"><b id="courseName">Cloud Run</b><small id="runInfo" aria-live="polite"></small></span>
+    </button>
+    <div class="header-actions" role="group" aria-label="Editing history">
       <button id="undo" class="button tool icon-button" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
       <button id="redo" class="button tool icon-button" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
-      <button id="connections" aria-label="Connections" class="button tool" data-icon="connections" aria-pressed="false"><span class="compact-label">Connections</span></button>
     </div>
   </header>
   <main class="workspace">
@@ -66,21 +74,19 @@ const markup=`
       <aside class="library" id="library" aria-label="Part picker">
         <div class="library-heading">
           <h1>Parts</h1>
-          <button id="paint" class="button icon-button" data-icon="paint" title="Part colours" aria-label="Part colours"></button>
+          <button id="paint" class="button icon-button" data-icon="brush" title="Paint brush" aria-label="Paint brush" aria-pressed="false"></button>
           <button id="closeParts" class="button icon-button mobile-only" data-icon="close" title="Close parts" aria-label="Close parts"></button>
         </div>
-        <div class="tabs" role="group" aria-label="Part categories">
-          <button class="tab active" data-group="bricks">Bricks</button>
-          <button class="tab" data-group="tracks">Paths</button>
-          <button class="tab" data-group="special">Special</button>
-        </div>
+        <div id="catalogFilters" class="catalog-filters" role="group" aria-label="Filter parts"></div>
         <div id="catalog" class="catalog"></div>
         <button id="help" class="help" data-icon="help">Controls &amp; shortcuts</button>
       </aside>
       <section id="scene" class="scene" aria-label="Marble run editor">
+        <canvas id="terrain" class="scene-layer" aria-hidden="true"></canvas>
+        <canvas id="geometry" class="scene-layer" aria-hidden="true"></canvas>
         <canvas id="board" tabindex="0" aria-label="Marble run building area"></canvas>
         <div class="board-top">
-          <div id="runInfo" class="board-badge" aria-live="polite"></div>
+          <div id="compass" class="compass" aria-label="World directions"><span data-direction="0">W</span><span data-direction="1">N</span><span data-direction="2">E</span><span data-direction="3">S</span></div>
           <div class="board-tools">
             <div class="panel-toggles">
               <button id="viewHub" class="button hub" type="button" data-icon="isometric" aria-expanded="false" aria-controls="viewPanel">View</button>
@@ -100,6 +106,7 @@ const markup=`
                 <button id="fitBuild" class="button" data-icon="frame">Fit build</button>
                 <label class="panel-check"><input type="checkbox" id="showIgnored"> Show ignored ends</label>
                 <label class="panel-select">Action layout<select id="actionLayout"></select></label>
+                <small id="rendererName"></small>
               </section>
               <section id="layersPanel" class="persistent-panel" aria-label="Layer controls" hidden>
                 <div class="panel-pair">
@@ -116,9 +123,20 @@ const markup=`
         <div id="legend" class="legend" hidden>
           <span><i class="joined">•</i> Joined</span><span><i class="open">○</i> Open</span><span><i class="blocked">×</i> Blocked</span><span id="ignoredLegend" hidden><i class="ignored">−</i> Ignored</span>
         </div>
+        <div id="batchBar" class="batch-bar" aria-label="Selection actions" hidden>
+          <b id="selectionCount"></b>
+          <button id="batchLeft" class="button icon-button" data-icon="turnLeft" aria-label="Rotate selection left" title="Rotate selection left"></button>
+          <button id="batchRight" class="button icon-button" data-icon="turnRight" aria-label="Rotate selection right" title="Rotate selection right"></button>
+          <button id="batchColor" class="button icon-button" data-icon="paint" aria-label="Colour selection" title="Colour selection"></button>
+          <button id="batchCopy" class="button icon-button" data-icon="copy" aria-label="Copy selection" title="Copy selection"></button>
+          <button id="batchDelete" class="button icon-button" data-icon="trash" aria-label="Delete selection" title="Delete selection"></button>
+        </div>
+        <button id="endBrush" class="button brush-stop" data-icon="brush" hidden>Finish painting</button>
         <div class="board-bottom">
-          <button id="openParts" class="button primary mobile-only" data-icon="parts" aria-label="Parts"><span class="parts-label">Parts</span></button>
           <div class="board-dock" role="group" aria-label="Camera and run controls">
+            <button id="openParts" class="button primary mobile-only" data-icon="parts" aria-label="Parts"><span class="parts-label">Parts</span></button>
+            <button id="hand" class="button tool icon-button" data-icon="pointer" aria-label="Multi-select" aria-pressed="false" title="Multi-select"></button>
+            <button id="connections" class="button tool icon-button" data-icon="connections" aria-label="Connections" aria-pressed="false" title="Connections"></button>
             <button id="cameraLeft" class="button dock-arrow" data-icon="turnLeft" aria-label="Rotate camera left" title="Rotate camera left (Q)"></button>
             <button id="resetRun" class="button icon-button" data-icon="reset" title="Reset run" aria-label="Reset run"></button>
             <button id="play" class="button primary" data-icon="play">Run</button>
@@ -149,7 +167,7 @@ export function mountInterface(root){
   document.head.append(style);
   const $=id=>root.querySelector('#'+id);
   for(const control of root.querySelectorAll('[data-icon]'))control.insertAdjacentHTML('afterbegin',svg(control.dataset.icon));
-  let game, buildControls, group='bricks', toastTimer;
+  let game, buildControls, catalogue, toastTimer;
   function toast(message){
     const popup=$('dialog').open?$('dialogNotice'):$('toast');
     $('toast').hidden=true;
@@ -157,38 +175,6 @@ export function mountInterface(root){
     popup.textContent=message;popup.hidden=false;
     toastTimer=setTimeout(()=>{popup.hidden=true;},3200);
   }
-  function drawCatalog(){
-    const catalog=$('catalog');
-    catalog.replaceChildren();
-    for(const [kind,definition] of Object.entries(parts)){
-      if(definition.group!==group)continue;
-      const button=document.createElement('button');
-      button.className='part-card';button.dataset.kind=kind;
-      const image=document.createElement('canvas');image.setAttribute('aria-hidden','true');
-      const label=document.createElement('b');label.textContent=definition.label;
-      const detail=document.createElement('small');detail.textContent=definition.detail;
-      button.append(image,label,detail);catalog.append(button);
-      drawIcon(image,kind,game.state().world.palette[kind]||definition.color);
-      button.addEventListener('click',()=>{game.selectTool(kind);$('library').classList.remove('shown');});
-    }
-  }
-  function renderCatalog(){
-    drawCatalog();
-    for(const button of root.querySelectorAll('.tab')){
-      button.classList.toggle('active',button.dataset.group===group);
-      button.setAttribute('aria-pressed',button.dataset.group===group);
-    }
-    updateCatalogControls();
-  }
-  function updateCatalogControls(){
-    const {tool,playing}=game.state();
-    for(const card of root.querySelectorAll('.part-card')){
-      card.classList.toggle('active',card.dataset.kind===tool?.kind);
-      card.setAttribute('aria-pressed',card.dataset.kind===tool?.kind);
-      card.disabled=playing;
-    }
-  }
-
   const dialog=$('dialog');
   function showDialog(label,html){
     const body=$('dialogContent');
@@ -200,23 +186,47 @@ export function mountInterface(root){
   const optionList=(options,value)=>options.map(([v,label])=>'<option value="'+escapeText(v)+'"'+(v===value?' selected':'')+'>'+escapeText(label)+'</option>').join('');
   function showLayers(){
     const {view,world,playing}=game.state();
-    const options=[['solid','Full colour'],['dim','Dimmed'],['transparent','Transparent'],['hidden','Hidden']];
+    const options=[['solid','Full colour'],['dim','Dimmed'],['transparent','Transparent'],['outline','Dashed outlines'],['hidden','Hidden']];
+    const planeOptions=[['off','Off'],['grid','Grid'],['tint','Tinted grid'],['outline','Outline']];
     showDialog('Layers & scenery',
       '<div class="fields"><label class="field inline">Show placement plane<input type="checkbox" id="showPlane"'+(view.showPlane?' checked':'')+'></label>'+
-      '<label class="field">Above active layer<select id="aboveStyle">'+optionList(options,view.above)+'</select></label>'+
-      '<label class="field">Below active layer<select id="belowStyle">'+optionList([...options.slice(0,3),['outline','Dashed outlines'],options[3]],view.below)+'</select></label>'+
+      '<label class="field">Parts above active layer<select id="aboveStyle">'+optionList(options,view.above)+'</select></label>'+
+      '<label class="field">Parts below active layer<select id="belowStyle">'+optionList(options,view.below)+'</select></label>'+
+      '<label class="field">Unused support bricks<select id="supportStyle">'+optionList([['inherit','Follow layer style'],...options],view.support)+'</select></label>'+
+      '<label class="field">Plane one layer above<select id="upperPlane">'+optionList(planeOptions,view.upperPlane)+'</select></label>'+
+      '<label class="field">Plane one layer below<select id="lowerPlane">'+optionList(planeOptions,view.lowerPlane)+'</select></label>'+
       '<label class="field">Scenery<select id="theme"'+(playing?' disabled':'')+'>'+optionList([['clouds','Sun & clouds'],['construction','Construction yard'],['laser','Night laser tag']],world.theme)+'</select></label></div>');
-    for(const [id,prop] of [['aboveStyle','above'],['belowStyle','below'],['showPlane','showPlane']]){
-      $(id).onchange=event=>{
-        game.setViewOption(prop,id==='showPlane'?event.target.checked:event.target.value);
-      };
+    for(const [id,prop] of [['aboveStyle','above'],['belowStyle','below'],['supportStyle','support'],['upperPlane','upperPlane'],['lowerPlane','lowerPlane'],['showPlane','showPlane']]){
+      $(id).onchange=event=>game.setViewOption(prop,id==='showPlane'?event.target.checked:event.target.value);
     }
     $('theme').onchange=e=>game.setTheme(e.target.value);
   }
   function showLevel(){
-    const {view}=game.state();
-    showDialog('Go to layer','<form id="layerForm"><label class="field">Placement layer<input id="layerInput" type="number" min="-10000" max="10000" value="'+view.layer+'" required></label><div class="dialog-buttons"><button class="button primary">Set layer</button></div></form>');
-    $('layerForm').onsubmit=event=>{event.preventDefault();game.setLayer(Number($('layerInput').value));dialog.close();};
+    let center=game.state().view.layer;
+    showDialog('Go to layer','<div class="fields"><label class="field">Current layer <output id="layerValue">'+center+'</output><input id="layerSlider" type="range" min="-5" max="5" step="1" value="0"></label><div class="range-labels"><span id="layerLow"></span><span id="layerHigh"></span></div><form id="layerForm" class="field"><label class="field">Jump to an exact layer<input id="layerInput" type="number" min="-10000" max="10000" value="'+center+'" required></label><button class="button">Go to layer</button></form></div>');
+    const render=(reset=false)=>{
+      const value=game.state().view.layer;
+      if(reset){center=value;$('layerSlider').value=0;}
+      $('layerValue').textContent=value;$('layerInput').value=value;
+      $('layerLow').textContent=Math.max(-10000,center-5);
+      $('layerHigh').textContent=Math.min(10000,center+5);
+      $('layerSlider').setAttribute('aria-valuetext','Layer '+value);
+    };
+    $('layerSlider').oninput=event=>{game.setLayer(center+Number(event.target.value));render();};
+    $('layerSlider').onchange=()=>render(true);
+    $('layerForm').onsubmit=event=>{event.preventDefault();game.setLayer(Number($('layerInput').value));render(true);};
+    render();
+  }
+  function palette(title,apply){
+    if(game.state().playing){toast('Pause before painting.');return;}
+    showDialog(title,'<div class="swatches">'+colors.map(color=>'<button type="button" class="swatch" data-palette-colour="'+color+'" style="background:'+color+'" aria-label="Colour '+color+'"></button>').join('')+'</div>');
+    for(const option of dialog.querySelectorAll('[data-palette-colour]'))option.onclick=()=>{apply(option.dataset.paletteColour);dialog.close();};
+  }
+  function showBrush(){
+    palette('Paint brush',color=>{
+      game.setBrush(color);$('library').classList.remove('shown');
+      toast('Tap or drag across pieces to paint.');
+    });
   }
   function showPaint(kind,id){
     const {world,tool,selected,playing}=game.state();
@@ -229,7 +239,7 @@ export function mountInterface(root){
       :'<label class="field">Part type<select id="paintType">'+optionList(Object.entries(parts).map(([key,part])=>[key,part.label]),kind)+'</select></label><p>Applies to all '+escapeText(parts[kind].label.toLowerCase())+' pieces using the default colour.</p>';
     showDialog(target?'Piece colour':'Part colours',controls+'<div class="swatches">'+colors.map((color,i)=>'<button type="button" class="swatch'+(color===selectedColor?' selected':'')+'" data-color="'+color+'" style="background:'+color+'" aria-label="Colour '+(i+1)+' '+color+'" title="'+color+'">'+(color===selectedColor?'✓':'')+'</button>').join('')+'</div><div class="dialog-buttons"><button class="button" id="clearPaint">'+(target?'Use part colour':'Restore original colour')+'</button></div>');
     if($('paintType'))$('paintType').onchange=e=>showPaint(e.target.value);
-    for(const button of root.querySelectorAll('.swatch'))button.onclick=()=>{
+    for(const button of dialog.querySelectorAll('.swatch'))button.onclick=()=>{
       game.paint(kind,id,button.dataset.color);
       showPaint(kind,id);
     };
@@ -239,7 +249,7 @@ export function mountInterface(root){
     };
   }
   function showPartSettings(id){
-    const {world,playing}=game.state();
+    const {world,view,playing}=game.state();
     const piece=world.pieces.find(p=>p.id===id);
     if(!piece||playing)return;
     const data=parts[piece.kind];
@@ -247,7 +257,7 @@ export function mountInterface(root){
     if(data.type==='starter')markup='<label class="field">Marbles loaded<input id="marbleCount" type="number" min="1" max="120" value="'+piece.count+'"></label>';
     else {
       const redirect=data.type==='redirect',field=redirect?'exits':'mask';
-      markup='<p>'+(redirect?'Choose which sides marbles can exit.':'Open or close each side entry.')+'</p><div class="fields">'+sideNames.map((_,i)=>'<label class="field inline">'+sideNames[rotation(i+piece.r)]+'<input type="checkbox" data-side="'+i+'"'+(piece[field]&(1<<i)?' checked':'')+'></label>').join('')+'</div>';
+      markup='<p>'+(redirect?'Choose which sides marbles can exit.':'Open or close each side entry.')+'</p><div class="fields">'+sideNames.map((_,i)=>'<label class="field inline">'+directionLabel(rotation(i+piece.r),view)+'<input type="checkbox" data-side="'+i+'"'+(piece[field]&(1<<i)?' checked':'')+'></label>').join('')+'</div>';
       if(redirect)markup+='<label class="field">Exit sequence<select id="redirectOrder">'+optionList([['cw','Clockwise'],['ccw','Anticlockwise']],piece.ccw?'ccw':'cw')+'</select></label>';
     }
     showDialog(data.label,markup);
@@ -319,11 +329,28 @@ export function mountInterface(root){
       if(game.openSaved(Number($('savedWorlds').value)))dialog.close();
     };
   }
+  function showCourses(){
+    const {saves,playing,title}=game.state();
+    const disabled=playing?' disabled':'';
+    const saved=saves.length?saves.map((item,i)=>'<button class="button course-item" data-saved-course="'+i+'"'+disabled+'><b>'+escapeText(item.title??'Saved course')+'</b><small>'+(item.world?.pieces?.length??0).toLocaleString()+' pieces</small></button>').join(''):'<p>No saved courses yet.</p>';
+    const samples=sampleCourses.map(course=>'<button class="button course-item" data-sample-course="'+course.id+'"'+disabled+'><b>'+course.name+'</b><small>'+course.description+'</small></button>').join('');
+    showDialog('Courses','<div class="course-library"><h3>Saved courses</h3>'+saved+'<h3>Samples</h3>'+samples+'</div>'+
+      '<form id="saveCourseForm"><label class="field course-save-name">Current course name<input id="saveCourseName" maxlength="60" required value="'+escapeText(title)+'"'+disabled+'></label>'+
+      '<div class="dialog-buttons"><button class="button primary" id="saveCourse">Save current course</button><button type="button" class="button" id="newCourse"'+disabled+'>New blank course</button></div></form>');
+    for(const option of dialog.querySelectorAll('[data-saved-course]'))option.onclick=()=>{if(game.openSaved(Number(option.dataset.savedCourse)))dialog.close();};
+    for(const option of dialog.querySelectorAll('[data-sample-course]'))option.onclick=()=>{if(game.openBuiltin(option.dataset.sampleCourse))dialog.close();};
+    $('saveCourseForm').onsubmit=event=>{
+      event.preventDefault();
+      if(!playing)game.rename($('saveCourseName').value);
+      if(game.save()){showCourses();toast('Course saved.');}
+    };
+    $('newCourse').onclick=()=>{if(game.openSample(true))dialog.close();};
+  }
   $('importFile').addEventListener('change',async event=>{
     const file=event.target.files[0];
     if(!file||game.state().playing)return;
     try{
-      if(file.size>3e6)throw Error('The file is too large for a Marble World save.');
+      if(file.size>12e6)throw Error('The file is too large for a Marble World save.');
       const data=JSON.parse(await file.text());
       const name=typeof data.title==='string'&&data.title.trim()?data.title.trim().slice(0,60):file.name.replace(/(?:\.marbleworld)?\.json$/i,'');
       if(game.importWorld(data,name)){dialog.close();toast('World imported.');}
@@ -331,7 +358,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Open piece actions','Tap a brick or path'],['Use the action web','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected piece','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Select','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -351,13 +378,20 @@ export function mountInterface(root){
     {button:$('layerNumber'),panel:$('layersPanel'),key:'layers'}
   ];
   const panelKey='marble-world.open-panels.1';
-  let catalogKey='',uiKey='',layout='orbit',panelState={};
+  let uiKey='',layout='orbit',panelState={},dark=false;
   try{
     const preference=localStorage.getItem('marble-world.control-layout.1');
     if(Object.hasOwn(layouts,preference))layout=preference;
+    dark=localStorage.getItem('marble-world.dark.1')==='true';
     const saved=JSON.parse(localStorage.getItem(panelKey));
     if(saved&&typeof saved==='object')panelState=saved;
   }catch{}
+  function applyDark(){
+    root.classList.toggle('is-dark',dark);
+    document.documentElement.classList.toggle('marble-dark',dark);
+    $('darkMode').setAttribute('aria-pressed',String(dark));
+  }
+  applyDark();
   const mode=()=>layout;
   $('actionLayout').innerHTML=optionList(Object.entries(layouts),layout);
   function setPanel(entry,open){
@@ -380,15 +414,28 @@ export function mountInterface(root){
     return wasOpen;
   }
   function update(model){
-    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount}=model;
-    const catalogVersion=JSON.stringify(world.palette);
-    if(catalogKey!==catalogVersion){catalogKey=catalogVersion;renderCatalog();}
-    const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):title;
-    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set]);
+    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
+    catalogue?.update();
+    const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):'';
+    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
-    $('hand').classList.toggle('active',!tool);$('hand').setAttribute('aria-pressed',!tool);
+    $('hand').setAttribute('aria-pressed',String(multi));$('hand').disabled=playing;
+    $('paint').setAttribute('aria-pressed',String(!!brush));
+    $('batchBar').hidden=!multi||!selectedCount||playing;
+    $('selectionCount').textContent=selectedCount;
+    $('selectionCount').title=selectedCount+' selected';
+    $('batchCopy').setAttribute('aria-pressed',String(copying));
+    $('endBrush').hidden=!brush||playing;
+    $('courseName').textContent=title;
+    $('rendererName').textContent=renderer;
+    for(const direction of $('compass').querySelectorAll('[data-direction]')){
+      const {vector:[x,y]}=screenHeading(Number(direction.dataset.direction),view);
+      const length=Math.hypot(x,y)||1;
+      direction.style.setProperty('--x',(x/length*22)+'px');
+      direction.style.setProperty('--y',(y/length*22)+'px');
+    }
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
     canvas.classList.toggle('placing',!!tool&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
@@ -401,20 +448,24 @@ export function mountInterface(root){
     $('play').setAttribute('aria-label',playLabel);
     $('pieceCount').textContent=world.pieces.length+(world.pieces.length===1?' piece':' pieces');
     $('status').textContent=playing?'Pause to edit'
+      :brush?'Brush active · Tap or drag across pieces'
+      :copying?'Tap the board to place the copy'
+      :multi?(selectedCount?'Drag a selected piece to move the group':'Tap pieces to add them to the selection')
       :snapSource?(snapCount?'Tap a green target to snap ('+snapCount+')':'No compatible targets · Tap the end again to cancel')
-      :tool?(anchored?'Connection aligned · Tap the preview to place':'Tap a cell, brick top or connection')
+      :tool?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Tap the preview to place':'Tap a cell, brick top or connection')
       :selected?parts[selected.kind].label+' · Drag to move · Hold and slide for actions'
       :'Tap a piece for actions · Drag empty space to pan';
     if($('runInfo').textContent!==label)$('runInfo').textContent=label;
-    updateCatalogControls();
   }
   function connect(controller){
     game=controller;
     const bind=(id,action)=>{$(id).addEventListener('click',action);};
+    catalogue=createCatalogue($('catalog'),$('catalogFilters'),canvas,game,{hide:()=>$('library').classList.remove('shown'),icon:svg,directionLabel});
     const reserved=()=>{
       const box=canvas.getBoundingClientRect();
-      return panels.filter(entry=>!entry.panel.hidden).map(entry=>{
-        const panel=entry.panel.getBoundingClientRect();
+      const overlays=[...panels.map(entry=>entry.panel),$('batchBar'),$('endBrush'),root.querySelector('.board-dock')];
+      return overlays.filter(element=>!element.hidden).map(element=>{
+        const panel=element.getBoundingClientRect();
         return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
       });
     };
@@ -449,14 +500,18 @@ export function mountInterface(root){
       try{localStorage.setItem('marble-world.control-layout.1',layout);}catch{}
       buildControls.refresh();
     });
-    bind('undo',game.undo);bind('redo',game.redo);bind('hand',game.selectHand);
+    bind('undo',game.undo);bind('redo',game.redo);bind('hand',game.toggleMulti);
+    bind('courses',showCourses);
+    bind('darkMode',()=>{dark=!dark;applyDark();try{localStorage.setItem('marble-world.dark.1',dark);}catch{}});
+    bind('batchLeft',()=>game.rotateBatch(-1));bind('batchRight',()=>game.rotateBatch(1));
+    bind('batchColor',()=>palette('Colour selection',game.colorBatch));
+    bind('batchCopy',game.startCopy);bind('batchDelete',game.deleteBatch);bind('endBrush',game.selectHand);
     bind('play',game.runAction);bind('resetRun',game.resetRun);
     bind('connections',()=>game.setViewOption('connections',!game.state().view.connections));
-    bind('help',showHelp);bind('paint',()=>showPaint());
+    bind('help',showHelp);bind('paint',showBrush);
     bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds and a galaxy marble">'));
     bind('openParts',()=>$('library').classList.toggle('shown'));
     bind('closeParts',()=>$('library').classList.remove('shown'));
-    for(const button of root.querySelectorAll('.tab'))button.onclick=()=>{group=button.dataset.group;renderCatalog();};
     window.addEventListener('keydown',event=>{
       if(dialog.open||['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))return;
       const name=event.key.toLowerCase();
@@ -467,8 +522,8 @@ export function mountInterface(root){
       if(event.ctrlKey||event.metaKey||event.altKey)return;
       if(name===' '&&event.target?.tagName!=='BUTTON'){event.preventDefault();game.setSpaceHeld(true);}
       if(name==='escape'){if(!menu(false,true)&&!game.cancelConnection())game.selectHand();}
-      if(name==='delete'||name==='backspace'){event.preventDefault();game.remove();}
-      if(name==='r')game.rotatePart(event.shiftKey?-1:1);
+      if(name==='delete'||name==='backspace'){event.preventDefault();if(game.state().multi)game.deleteBatch();else game.remove();}
+      if(name==='r'){const direction=event.shiftKey?-1:1;if(game.state().multi)game.rotateBatch(direction);else game.rotatePart(direction);}
       if(name==='q')game.turnCamera(-1);
       if(name==='e')game.turnCamera(1);
       if(name==='t')game.toggleTop();

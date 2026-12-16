@@ -111,6 +111,7 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     else button.removeAttribute('aria-expanded');
     if(typeof action.pressed==='boolean')button.setAttribute('aria-pressed',action.pressed);
     else button.removeAttribute('aria-pressed');
+    if(Number.isFinite(action.angle))button.style.setProperty('--heading',action.angle+'rad');
     button.classList.toggle('unvisited',!!action.children&&!visited.has(key));
     button.classList.toggle('danger',!!action.danger);
     button.classList.toggle('handle',!!action.handle);
