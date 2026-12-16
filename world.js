@@ -2,6 +2,8 @@ export const colors = [
   '#fa7060','#f99748','#ffca55','#f5e46e','#a7d85e','#56bb76','#42c4a3','#38b8bf','#54c7ed','#5993ef',
   '#626ee7','#9580ec','#b68ce5','#e58ad1','#f482a9','#fff5dc','#d7dfea','#8295a9','#4a5071','#28304e'
 ];
+export const MARBLE_RADIUS = .21;
+const marbleSpacing = MARBLE_RADIUS * 2 + .025;
 export const effects = ['plain','galaxy','trail','confetti','puff'];
 export const names = {plain:'Classic',galaxy:'Mini galaxy',trail:'Light trail',confetti:'Confetti',puff:'Fart puff'};
 const sideNames = ['West','North','East','South'];
@@ -273,6 +275,7 @@ export class Run {
       if(exit!==undefined)this.redirects.set(piece.id,rotation(exit+direction));
     }
     ball.piece=piece;ball.entry=entry;ball.exit=exit;ball.mode='route';ball.at=0;ball.velocity=speed;
+    ball.next=exit===undefined?undefined:connects(portFor(piece,exit),this.index);
     ball.route=measure(routeFor(piece,entry,exit));
     ball.pos=ball.route.points[0];
   }
@@ -292,7 +295,7 @@ export class Run {
       return;
     }
     const port=portFor(piece,ball.exit);
-    const next=connects(port,this.index);
+    const next=ball.next;
     if(next)this.enter(ball,next.piece,next.index,ball.velocity*.98);
     else if(portState(port,this.index)==='blocked')ball.mode='stopped';
     else this.fall(ball,ball.velocity,port);
@@ -300,11 +303,14 @@ export class Run {
   update(delta){
     for(const source of this.starters){
       if(!source.remaining)continue;
+      if(this.balls.some(ball=>ball.mode==='stopped'&&ball.piece.id===source.piece.id&&ball.at<marbleSpacing)){
+        this.remaining-=source.remaining;source.remaining=0;continue;
+      }
       source.wait-=delta;
       if(source.wait>0)continue;
-      if(this.balls.some(ball=>ball.mode==='route'&&ball.piece.id===source.piece.id&&ball.at<.25))continue;
-      const look=this.marbleSet[this.released++%this.marbleSet.length];
-      const ball={...look,trail:[],trailTime:0};
+      if(this.balls.some(ball=>ball.mode==='route'&&ball.piece.id===source.piece.id&&ball.at<marbleSpacing))continue;
+      const look=this.marbleSet[this.released%this.marbleSet.length];
+      const ball={...look,order:this.released++,trail:[],trailTime:0};
       this.enter(ball,source.piece,undefined,.88);
       this.balls.push(ball);source.remaining--;this.remaining--;source.wait=.40;
     }
@@ -326,9 +332,21 @@ export class Run {
         }
         if(type==='catch'||type==='redirect'||type==='fall')ball.velocity=Math.max(.46,ball.velocity);
         const proposed=ball.at+ball.velocity*delta;
-        const leading=this.balls.find(other=>other!==ball&&other.mode==='route'&&other.piece.id===ball.piece.id&&other.entry===ball.entry&&other.at>ball.at+.0001&&other.at-proposed<.22);
-        if(leading){ball.velocity=Math.min(ball.velocity,leading.velocity);continue;}
-        ball.at=proposed;ball.pos=sample(ball.route,ball.at);
+        let limit=proposed, leading;
+        for(const other of this.balls){
+          if(other===ball||!['route','stopped'].includes(other.mode))continue;
+          const same=other.piece.id===ball.piece.id&&other.entry===ball.entry;
+          const following=other.piece.id===ball.next?.piece.id&&other.entry===ball.next.index;
+          if(!same&&!following)continue;
+          const distance=same?other.at:ball.route.length+other.at;
+          if(distance<ball.at-.0001||(same&&distance===ball.at&&other.order>ball.order))continue;
+          if(distance-marbleSpacing<limit){limit=distance-marbleSpacing;leading=other;}
+        }
+        if(leading){
+          ball.velocity=Math.min(ball.velocity,leading.velocity);
+          if(leading.mode==='stopped'&&limit<=ball.at+.001){ball.mode='stopped';ball.velocity=0;continue;}
+        }
+        ball.at=Math.max(ball.at,limit);ball.pos=sample(ball.route,ball.at);
         if(ball.at>=ball.route.length-.0001)this.finishRoute(ball);
       }else if(ball.mode==='fall'){
         const prevZ=ball.pos[2];

@@ -1,4 +1,11 @@
-import { parts, worldPoint, cellsFor, portsFor, portState, pieceColor, rotate, clamp } from './world.js';
+import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portState, pieceColor, rotate, clamp, key, MARBLE_RADIUS } from './world.js';
+
+function worldPoint(piece,point){
+  if(piece.visualRotation===undefined)return gridPoint(piece,point);
+  const angle=piece.visualRotation*Math.PI/2;
+  const cos=Math.cos(angle),sin=Math.sin(angle),[x,y,z]=point;
+  return [piece.x+x*cos-y*sin,piece.y+x*sin+y*cos,piece.z+1+z];
+}
 
 const mixCache=new Map();
 const hue=(hex,amount)=>{
@@ -166,21 +173,22 @@ const sideFaces=[
 function faceShading(c,cam,piece,color){
   for(let i=0;i<4;i++){
     const [a,b]=sideFaces[i];
-    const visible=i===((2-cam.rotation-piece.r+8)%4)||i===((3-cam.rotation-piece.r+8)%4);
+    const angle=(i-2+(piece.visualRotation??piece.r)+cam.rotation)*Math.PI/2;
+    const visible=Math.cos(angle)+Math.sin(angle)>.0001;
     if(cam.top||!visible)continue;
     const faceAt=(t,z)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,z];
     const flat=[faceAt(0,-.01),faceAt(1,-.01),faceAt(1,-.99),faceAt(0,-.99)];
     const faceColor=hue(color,i%2?-.26:-.15), stroke=hue(color,-.30);
-    const cut=[flat[0],flat[1],flat[2],faceAt(.74,-.99)];
+    const cut=[flat[0],flat[1],flat[2],faceAt(.78,-.99)];
     for(let t=0;t<=10;t++){
       const theta=t*Math.PI/10;
-      cut.push(faceAt(.5+.24*Math.cos(theta),-.99+.24*Math.sin(theta)));
+      cut.push(faceAt(.5+.28*Math.cos(theta),-.80+.28*Math.sin(theta)));
     }
-    cut.push(flat[3]);
+    cut.push(faceAt(.22,-.99),flat[3]);
     localPoly(c,cam,piece,cut,faceColor,stroke,.9);
   }
 }
-const grooveWidths=[-.25,-.19,-.128,.128,.19,.25];
+const grooveWidths=[-.275,-.237,-.137,.137,.237,.275];
 function ribbonEdges(points,width,zOffset){
   return points.map(([x,y,z],i)=>{
     const prev=points[Math.max(0,i-1)],next=points[Math.min(i+1,points.length-1)];
@@ -190,13 +198,13 @@ function ribbonEdges(points,width,zOffset){
 }
 function drawRibbon(c,cam,piece,points,color,isBrick=false){
   if(!points||points.length<2)return;
-  const offsets=isBrick?[.006,.008,.010,.010,.008,.006]:[.095,.124,.055,.055,.124,.095];
+  const offsets=isBrick?[.006,.008,.010,.010,.008,.006]:[.095,.146,.012,.012,.146,.095];
   const sides=grooveWidths.map((w,i)=>ribbonEdges(points,w,offsets[i]));
   const rim=hue(color,isBrick?-.20:-.25);
   const channel=hue(color,isBrick?-.31:-.25);
   const shine=hue(color,.28), opposite=hue(color,-.07);
   if(!isBrick&&!cam.top){
-    const underside=[ribbonEdges(points,-.25,-.085),ribbonEdges(points,.25,-.085)];
+    const underside=[ribbonEdges(points,-.275,-.085),ribbonEdges(points,.275,-.085)];
     localPoly(c,cam,piece,[...underside[0],...underside[1].slice().reverse()],hue(color,-.30),rim,.6);
     for(const [side,lower] of [[sides[0],underside[0]],[sides[5],underside[1]]]){
       localPoly(c,cam,piece,[...side,...lower.slice().reverse()],hue(color,-.18),undefined);
@@ -224,8 +232,8 @@ function drawBrick(c,cam,piece,color){
         localPoly(c,cam,piece,[[x*.74,y*.74,.026],[x*.48+tx,y*.48+ty,.026],[x*.48-tx,y*.48-ty,.026]],'#fff7d8');
       }
     }
-    localPoly(c,cam,piece,disk(.268,.013),hue(color,-.25),hue(color,-.45),1);
-    localPoly(c,cam,piece,disk(.19,.018),part.type==='fall'?'#3c355d':hue(color,.32),undefined);
+    localPoly(c,cam,piece,disk(.297,.013),hue(color,-.25),hue(color,-.45),1);
+    localPoly(c,cam,piece,disk(.239,.018),part.type==='fall'?'#3c355d':hue(color,.32),undefined);
     if(part.type==='redirect')localPoly(c,cam,piece,disk(.076,.034),hue(color,-.21),undefined);
   }else{
     drawRibbon(c,cam,piece,part.points,color,true);
@@ -234,9 +242,9 @@ function drawBrick(c,cam,piece,color){
         const fill=k>.34?hue(color,.30):hue(color,-.20);
         localPoly(c,cam,piece,[[-.48,-k,v],[.26,-k,v],[.26,k,v],[-.48,k,v]],fill,hue(color,-.20),1);
       }
-      for(const [x,y,col] of [[-.27,-.15,'#fb7f8c'],[-.09,-.03,'#65c7f8'],[-.27,.15,'#a58df4'],[.10,.12,'#ffd065']]){
+      for(const [x,y,col] of [[-.29,-.15,'#fb7f8c'],[-.09,.13,'#a58df4']]){
         const projected=cam.project(worldPoint(piece,[x,y,.32]));
-        glass(c,projected[0],projected[1],Math.max(2,cam.scale*.087),col,'plain',0);
+        glass(c,projected[0],projected[1],Math.max(2,cam.scale*.158),col,'plain',0);
       }
       localPoly(c,cam,piece,[[-.49,.32,.31],[.27,.32,.31],[.25,.37,.16],[-.48,.37,.16]],hue(color,.09),hue(color,-.13),.8);
     }
@@ -310,18 +318,18 @@ function marker(c,pt,state,scale,hover){
 function framePiece(c,cam,piece,state){
   const color=state==='invalid'?'#d93559':state==='preview'?'#6b5fea':'#6549db';
   c.save();c.lineJoin='round';c.setLineDash(state==='selected'?[]:[5,4]);
-  for(const [x,y,z] of cellsFor(piece)){
-    const h=parts[piece.kind].brick?z+.014:z+1.01;
-    const corners=[[-.46,-.46],[.46,-.46],[.46,.46],[-.46,.46]].map(([u,v])=>cam.project([x+u,y+v,h]));
+  for(const [x,y,z] of parts[piece.kind].cells){
+    const h=parts[piece.kind].brick?z-.986:z+.01;
+    const corners=[[-.46,-.46],[.46,-.46],[.46,.46],[-.46,.46]].map(([u,v])=>cam.project(worldPoint(piece,[x+u,y+v,h])));
     polygon(c,corners,state==='invalid'?'#f34b702c':undefined,color,state==='selected'?2.5:1.8);
   }
   c.restore();
 }
 function drawBall(c,cam,ball,t){
-  const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+.112]);
-  const r=clamp(cam.scale*.109,2.5,25);
+  const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+MARBLE_RADIUS]);
+  const r=Math.max(1.15,cam.scale*MARBLE_RADIUS);
   if(ball.effect==='trail'&&ball.trail.length>1){
-    const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+.11]));
+    const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+MARBLE_RADIUS]));
     for(let i=1;i<points.length;i++){
       c.globalAlpha=i/points.length*.46;
       path(c,[points[i-1],points[i]],ball.color,Math.max(1,r*i/points.length*.72));
@@ -350,6 +358,46 @@ const contains=(pts,x,y)=>pts.reduce((hit,[xi,yi],i)=>{
   const [xj,yj]=pts[(i+pts.length-1)%pts.length];
   return (yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi?!hit:hit;
 },false);
+// Place a marble after its exposed groove, even at the end of a long piece whose
+// centre sorts in front of the ball. A brick physically over the marble still covers it.
+export function marbleDrawSlot(ball,index,cam,drawables,pieceSlots){
+  const [x,y,z]=ball.pos;
+  const depth=cam.project([x,y,z+MARBLE_RADIUS])[2];
+  let left=0,right=drawables.length;
+  while(left<right){
+    const middle=(left+right)>>>1;
+    if(drawables[middle].depth<=depth)left=middle+1;
+    else right=middle;
+  }
+  let slot=left;
+  if(ball.mode!=='fall'){
+    const support=pieceSlots.get(ball.piece.id);
+    if(support!==undefined)slot=Math.max(slot,support+1);
+    for(const portIndex of [ball.entry,ball.exit]){
+      if(portIndex===undefined)continue;
+      const port=portFor(ball.piece,portIndex);
+      if(Math.hypot(x-port.at[0],y-port.at[1],z-port.at[2])>MARBLE_RADIUS*1.45)continue;
+      const neighbor=pieceSlots.get(connects(port,index)?.piece.id);
+      if(neighbor!==undefined)slot=Math.max(slot,neighbor+1);
+    }
+  }
+  const layer=Math.ceil(z-.045);
+  if(layer<z+MARBLE_RADIUS*2){
+    const candidate=index.cells.get(key(Math.round(x),Math.round(y),layer));
+    const cover=pieceSlots.get(candidate?.id);
+    if(cover!==undefined&&candidate.id!==ball.piece.id&&parts[candidate.kind].brick&&
+       ['solid','dim'].includes(drawables[cover].style)){
+      slot=Math.min(slot,cover);
+    }
+  }
+  if(ball.mode==='fall'&&ball.piece.kind==='fall'){
+    const shaft=pieceSlots.get(ball.piece.id);
+    if(shaft!==undefined&&z<ball.piece.z+1-.03&&Math.hypot(x-ball.piece.x,y-ball.piece.y)<.25&&z>ball.piece.z-.12){
+      slot=Math.min(slot,shaft);
+    }
+  }
+  return slot;
+}
 export class Board {
   constructor(canvas){
     this.canvas=canvas;this.ctx=canvas.getContext('2d');this.hit=[];
@@ -362,33 +410,48 @@ export class Board {
     if(this.canvas.width!==w||this.canvas.height!==h){this.canvas.width=w;this.canvas.height=h;}
     this.ctx.setTransform(dpr,0,0,dpr,0,0);
   }
-  draw(world,index,view,run,preview,selected,hoverPort,time){
+  draw(world,index,view,run,preview,selected,hoverPort,time,effects={}){
     if(!this.width||!this.height)return;
     const c=this.ctx;
     const cam=camera(this.width,this.height,view);this.cam=cam;
     backdrop(c,this.width,this.height,world.theme);
-    layerPlane(c,cam,this.width,this.height,{...view,theme:world.theme,showPlane:view.showPlane&&!preview?.stack});
-    const ordered=world.pieces.map(piece=>({piece,depth:cam.project(centerOf(piece))[2],style:styleFor(piece,view)})).sort((a,b)=>a.depth-b.depth);
-    const drawables=ordered.filter(({piece,style})=>{
-      if(style==='hidden')return false;
-      const [x,y]=cam.project(centerOf(piece)),pad=cam.scale*4;
-      return x>=-pad&&x<=this.width+pad&&y>=-pad&&y<=this.height+pad;
-    });
-    this.hit=[];
-    const sceneItems=drawables.map(item=>({...item,category:'piece'}));
-    for(const ball of run?.balls??[])sceneItems.push({ball,depth:cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+.23])[2],category:'ball'});
-    sceneItems.sort((a,b)=>a.depth-b.depth);
-    for(const item of sceneItems){
-      if(item.category==='ball'){drawBall(c,cam,item.ball,time);continue;}
-      const {piece,style}=item;
-      c.save();
-      if(style==='transparent')c.globalAlpha=.25;
-      const color=pieceColor(world,piece);
-      drawPiece(c,cam,piece,style==='dim'?hue(color,-.38):color,style);
-      c.restore();
-      this.hit.push(item);
+    layerPlane(c,cam,this.width,this.height,{...view,layer:effects.plane??view.layer,theme:world.theme,showPlane:view.showPlane&&!preview?.stack});
+    const items=world.pieces.map(piece=>({piece,visual:effects.pieces?.get(piece.id)??piece,style:styleFor(piece,view),pickable:true}));
+    for(const visual of effects.exiting??[])items.push({piece:visual,visual,style:styleFor(visual,view),pickable:false});
+    const drawables=[];
+    for(const item of items){
+      const {piece,visual,style}=item;
+      const fading=piece.z>view.layer&&effects.above!==undefined;
+      if(style==='hidden'&&!fading)continue;
+      const [x,y,depth]=cam.project(centerOf(visual)),pad=cam.scale*4;
+      if(x>=-pad&&x<=this.width+pad&&y>=-pad&&y<=this.height+pad)drawables.push({...item,depth,fading});
     }
-    if(selected)framePiece(c,cam,selected,'selected');
+    drawables.sort((a,b)=>a.depth-b.depth);
+    this.hit=drawables.filter(item=>item.pickable&&item.style!=='hidden');
+    const pieceSlots=new Map();
+    drawables.forEach((item,i)=>{if(item.pickable)pieceSlots.set(item.piece.id,i);});
+    const groups=new Map();
+    for(const ball of run?.balls??[]){
+      const slot=marbleDrawSlot(ball,index,cam,drawables,pieceSlots);
+      if(!groups.has(slot))groups.set(slot,[]);
+      groups.get(slot).push(ball);
+    }
+    for(let i=0;i<=drawables.length;i++){
+      const balls=groups.get(i);
+      if(balls){
+        balls.sort((a,b)=>cam.project(a.pos)[2]-cam.project(b.pos)[2]);
+        for(const ball of balls)drawBall(c,cam,ball,time);
+      }
+      if(i===drawables.length)break;
+      const {piece,visual,style,fading}=drawables[i];
+      c.save();
+      const alpha=fading?effects.above:style==='transparent'?.25:1;
+      c.globalAlpha=alpha*(visual.alpha??1);
+      const color=pieceColor(world,piece);
+      drawPiece(c,cam,visual,style==='dim'?hue(color,-.38):color,style==='hidden'?'solid':style);
+      c.restore();
+    }
+    if(selected)framePiece(c,cam,effects.pieces?.get(selected.id)??selected,'selected');
     if(preview){
       c.save();c.globalAlpha=preview.valid?.7:.52;
       for(const piece of preview.pieces??[preview.piece])drawPiece(c,cam,piece,preview.valid?pieceColor(world,piece):'#eb5a7e','solid');
@@ -398,7 +461,7 @@ export class Board {
     this.targets=[];
     if(view.connections||view.placing||preview){
       const seen=new Set();
-      for(const {piece,style} of drawables){
+      for(const {piece,style} of this.hit){
         if(style!=='solid'&&piece.z!==view.layer&&!view.connections)continue;
         for(const port of portsFor(piece)){
           if(!port.active)continue;
@@ -417,6 +480,14 @@ export class Board {
           marker(c,point,state,cam.scale,true);
         }
       }
+    }
+    for(const {at,state} of effects.flashing??[]){
+      const point=cam.project([at[0],at[1],at[2]+.12]);
+      c.save();
+      c.globalAlpha=Math.min(1,effects.pulse*2);
+      marker(c,point,state,cam.scale,true);
+      ellipse(c,point[0],point[1],10+(1-effects.pulse)*14,10+(1-effects.pulse)*14,undefined,state==='joined'?'#269f80':'#a96919',1.4);
+      c.restore();
     }
   }
   at(x,y){

@@ -7,91 +7,9 @@
   <meta name="description" content="Build, test and share your own isometric marble runs.">
   <title>Marble World</title>
   <link rel="icon" href="marble.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="app-header">
-    <button class="brand" id="about" title="Marble World cover art">
-      <span class="brand-marble" aria-hidden="true"></span>
-      <span>Marble <b>World</b></span>
-    </button>
-    <div class="header-actions">
-      <button id="files" class="button" data-icon="folder">World</button>
-      <button id="marbles" class="button" data-icon="marble">Marbles</button>
-      <button id="fullscreen" class="button icon-button" data-icon="fullscreen" title="Fullscreen" aria-label="Fullscreen"></button>
-    </div>
-  </header>
-  <main class="workspace">
-    <div class="command-bar">
-      <div class="commands">
-        <button id="hand" class="button tool active" data-icon="pointer" title="Select or pan (Esc)">Select</button>
-        <span class="divider"></span>
-        <button id="undo" class="button tool icon-button" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-        <button id="redo" class="button tool icon-button" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
-        <span class="divider"></span>
-        <button id="connections" class="button tool" data-icon="connections" aria-pressed="false">Connections</button>
-      </div>
-      <div class="commands run-commands">
-        <button id="resetRun" class="button tool icon-button" data-icon="reset" title="Reset run" aria-label="Reset run"></button>
-        <button id="play" class="button primary" data-icon="play">Run marbles</button>
-      </div>
-    </div>
-    <div class="editor">
-      <aside class="library" id="library" aria-label="Part picker">
-        <div class="library-heading">
-          <h1>Parts</h1>
-          <button id="paint" class="button icon-button" data-icon="paint" title="Part colours" aria-label="Part colours"></button>
-          <button id="closeParts" class="button icon-button mobile-only" data-icon="close" title="Close parts" aria-label="Close parts"></button>
-        </div>
-        <div class="tabs" role="group" aria-label="Part categories">
-          <button class="tab active" data-group="bricks">Bricks</button>
-          <button class="tab" data-group="tracks">Paths</button>
-          <button class="tab" data-group="special">Special</button>
-        </div>
-        <div id="catalog" class="catalog"></div>
-        <button id="help" class="help" data-icon="help">Controls &amp; shortcuts</button>
-      </aside>
-      <section id="scene" class="scene" aria-label="Marble run editor">
-        <canvas id="board" tabindex="0" aria-label="Marble run building area"></canvas>
-        <div class="board-top">
-          <div id="runInfo" class="board-badge" aria-live="polite"></div>
-          <div class="camera-controls" role="group" aria-label="Camera view">
-            <button id="cameraLeft" class="button icon-button" data-icon="turnLeft" title="Rotate view left (Q)" aria-label="Rotate view left"></button>
-            <button id="cameraMode" class="button view-button" data-icon="isometric" title="Toggle top-down view (T)">Isometric</button>
-            <button id="cameraRight" class="button icon-button" data-icon="turnRight" title="Rotate view right (E)" aria-label="Rotate view right"></button>
-          </div>
-        </div>
-        <div class="board-right">
-          <div class="layer-controls" role="group" aria-label="Build layer">
-            <button id="layerUp" class="button icon-button" data-icon="up" title="Raise plane (Page Up)" aria-label="Raise placement plane"></button>
-            <button id="layerNumber" class="layer-number" title="Go to a layer"><span id="level">0</span><small>Layer</small></button>
-            <button id="layerDown" class="button icon-button" data-icon="down" title="Lower plane (Page Down)" aria-label="Lower placement plane"></button>
-            <div class="layer-divider"></div>
-            <button id="layers" class="button icon-button" data-icon="layers" title="Layer visibility and scenery" aria-label="Layer visibility and scenery"></button>
-          </div>
-          <div class="zoom-controls" role="group" aria-label="Zoom">
-            <button id="zoomIn" class="button icon-button" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
-            <button id="zoomOut" class="button icon-button" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
-            <button id="frame" class="button icon-button" data-icon="frame" title="Fit build in view (F)" aria-label="Fit build in view"></button>
-          </div>
-        </div>
-        <div id="legend" class="legend" hidden>
-          <span><i class="joined">✓</i> Joined</span><span><i class="open">○</i> Open</span><span><i class="blocked">×</i> Blocked</span>
-        </div>
-        <div class="board-bottom">
-          <button id="openParts" class="button primary mobile-only" data-icon="parts">Parts</button>
-          <div id="selection" class="selection" hidden></div>
-        </div>
-        <div id="toast" class="toast" role="status" hidden></div>
-      </section>
-    </div>
-    <footer class="statusbar">
-      <span id="status">Choose a part to build · Drag to pan · Scroll to zoom</span>
-      <span id="pieceCount"></span>
-    </footer>
-  </main>
-  <dialog id="dialog"><div id="dialogContent"></div></dialog>
-  <input type="file" id="importFile" accept=".json,.marbleworld,application/json" hidden>
+  <div id="app"></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>
