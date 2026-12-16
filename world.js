@@ -5,6 +5,7 @@ export const colors = [
 export const MARBLE_RADIUS = .315;
 export const MAX_PARTS=20000;
 const marbleSpacing = MARBLE_RADIUS * 2;
+const gravity=9.8, maxSpeed=20;
 const contactCell=(x,y,z)=>[x,y,z].map(value=>Math.floor(value/marbleSpacing));
 export const effects = ['plain','galaxy','trail','confetti','puff'];
 const sideNames = ['West','North','East','South'];
@@ -23,8 +24,9 @@ const smooth = t=>t*t*(3-2*t);
 const descent = (points,amount=1) => points.map(([x,y],i)=>[x,y,-amount*smooth(i/(points.length-1))]);
 const flat = (n) => line(west,end(n),n*12);
 const bend = n => arc(-.5,n-.5,n-.5,-Math.PI/2,0,24);
-const uturn = (n,hand=1) => flatten(
-  line(west,[n-1,0,0]),arc(n-1,.5,.5,-Math.PI/2,Math.PI/2),line([n-1,1,0],[-.5,1,0])
+const uturn=(n,hand=1)=>flatten(
+  bezier(west,[n-.94,0],[n-.86,.18],[n-.86,.5],24),
+  bezier([n-.86,.5],[n-.86,.82],[n-.94,1],[-.5,1],24)
 ).map(([x,y,z])=>[x,y*hand,z]);
 const bezier = (a,b,c,d,n=14)=>Array.from({length:n+1},(_,i)=>{
   const t=i/n,m=1-t;
@@ -48,6 +50,54 @@ const track = (label,detail,color,points,from,to,cells)=>({label,detail,color,gr
 const brick = (label,detail,color,type,ports,points)=>({label,detail,color,group:'bricks',brick:true,type,cells:cell,ports,points});
 const starterPoints = line([-.22,0,.18],east);
 const catchPoints = line(west,[.12,0,-.085]);
+const stackedTurn=n=>Array.from({length:41},(_,i)=>{
+  const angle=i*Math.PI/40;
+  return [-.5+(n-.29)*Math.sin(angle),0,(Math.cos(angle)-1)*.5];
+});
+const slopeCells=(length,drop)=>row(length).flatMap(([x])=>{
+  const top=Math.floor(x*drop/length),bottom=Math.ceil((x+1)*drop/length);
+  return Array.from({length:bottom-top+1},(_,i)=>[x,0,-top-i]);
+});
+const longRamp=drop=>flat(3).map(([x,y])=>[x,y,-(x+.5)*drop/3]);
+const climbingTurn=descent(bend(1),-1);
+const splitEntry=descent(line(west,[1,0,0],22));
+const splitArm=hand=>Array.from({length:25},(_,i)=>{
+  const t=i/24;
+  return [1+.30*Math.sin(Math.PI*t)**2,hand*1.5*t,-1-smooth(t)];
+});
+const splitBranches=[splitArm(-1),splitArm(1)];
+const splitPaths=splitBranches.map(branch=>flatten(splitEntry,branch));
+// Two approaches meet at the lower outlet. The mounting seat lies under the join.
+const gatherArm=hand=>bezier([0,hand*1.5],[0,hand*.64],[-.22,hand*.20],[0,0],24)
+  .map(([x,y],i)=>[x,y,-smooth(i/24)]);
+const gatherBranches=[gatherArm(-1),gatherArm(1)];
+const gatherOutlet=line([0,0,-1],[.5,0,-1]);
+const gatherPaths=gatherBranches.map(branch=>flatten(branch,gatherOutlet));
+const verticalLoop=Array.from({length:81},(_,i)=>{
+  const t=i/80,angle=t*2*Math.PI;
+  return [1.16+1.10*Math.sin(angle),.66*smooth(t),1.32*(1-Math.cos(angle))];
+});
+const loopReturn=bezier(verticalLoop.at(-1),[2.44,.66],[2.20,1.12],[1.12,1],24);
+const loopPoints=flatten(line(west,verticalLoop[0],20),verticalLoop,loopReturn,line([1.12,1,0],[-.5,1,0],20));
+const levelCells=(base,n)=>Array.from({length:n},(_,z)=>base.map(([x,y])=>[x,y,z])).flat();
+const numeric=(field,label,min,max,value)=>({field,label,min,max,value});
+const choices=(field,label,value,options)=>({field,label,value,options});
+const sides=edges.map((_,heading)=>[heading,heading]);
+const portalSettingsIn=[choices('portalEntry','Entry',0,[[0,'Start of brick'],[1,'End of brick'],[2,'Fall in from above']])];
+const portalSettingsOut=[
+  choices('portalIntake','Local entry',0,[[0,'From above'],[1,'From the side'],[2,'Above or side']]),
+  choices('portalExit','Release',0,[[0,'Out the side'],[1,'Out the bottom']])
+];
+const elevatorSettings=[choices('liftExit','Upper exit',2,sides)];
+const bumperSettings=[numeric('strength','Strength (grid units)',1,15,5)];
+const specialTrack=(label,detail,color,type,branches,cells,ports,more={})=>({
+  label,detail,color,type,group:'special',points:branches[0],branches,cells,ports,...more
+});
+const plate=(label,size,drain,color)=>({
+  label,detail:size+' × '+size+' funnel with a through-hole',color,type:'plate',group:'special',
+  brick:true,cells:size===2?square(2):square(3).map(([x,y,z])=>[x-1,y-1,z]),
+  ports:[],plateSize:size,mount:[...drain,-1],drain
+});
 export const parts = {
   brickStraight:brick('Straight brick','Through groove',colors[3],'route',[p(west,0),p(east,2)],flat(1)),
   brickCurve:brick('Curve brick','Quarter turn',colors[2],'route',[p(west,0),p(edges[3],3)],bend(1)),
@@ -61,12 +111,46 @@ export const parts = {
   curve2:track('Curve ×2','2 × 2 turn',colors[4],bend(2),0,3,square(2)),
   ramp1:track('Drop ramp ×1','Drops 1 level',colors[8],descent(flat(1)),0,2,bothLevels(row(1))),
   ramp2:track('Drop ramp ×2','Drops 1 level',colors[8],descent(flat(2)),0,2,bothLevels(row(2))),
-  u2:track('U-turn ×2','Same-level return',colors[4],uturn(2),0,0,turnCells(2)),
-  u3:track('U-turn ×3','Same-level return',colors[4],uturn(3),0,0,turnCells(3)),
+  ramp3x2:track('Long ramp ×3','3 cells long · drops 2 levels',colors[8],longRamp(2),0,2,slopeCells(3,2)),
+  ramp3:track('Steep ramp ×3','3 cells long · drops 3 levels',colors[8],longRamp(3),0,2,slopeCells(3,3)),
+  u2:track('U-turn ×2','1-cell lane spacing · 4 cells',colors[4],uturn(2),0,0,turnCells(2)),
+  u3:track('U-turn ×3','1-cell lane spacing · 6 cells',colors[4],uturn(3),0,0,turnCells(3)),
   down:track('Special down','Stacked endpoints',colors[11],dropback,0,0,bothLevels([[0,0,0],[1,0,0],[0,1,0]])),
-  rampUL:track('Ramp U-turn L','Drops 1 level',colors[9],descent(uturn(2,-1)),0,0,bothLevels(turnCells(2,-1))),
-  rampUR:track('Ramp U-turn R','Drops 1 level',colors[9],descent(uturn(2)),0,0,bothLevels(turnCells(2))),
-  rampU3:track('Ramp U-turn ×3','Long downhill return',colors[9],descent(uturn(3)),0,0,bothLevels(turnCells(3))),
+  rampUL:track('Ramp U-turn ×2 L','1-cell lane spacing · drops 1',colors[9],descent(uturn(2,-1)),0,0,bothLevels(turnCells(2,-1))),
+  rampUR:track('Ramp U-turn ×2 R','1-cell lane spacing · drops 1',colors[9],descent(uturn(2)),0,0,bothLevels(turnCells(2))),
+  rampU3:track('Ramp U-turn ×3','1-cell lane spacing · drops 1',colors[9],descent(uturn(3)),0,0,bothLevels(turnCells(3))),
+  stackedU2:{...track('Stacked U-turn ×2','1 × 2 · drops 1 level',colors[9],stackedTurn(2),0,0,bothLevels(row(2))),type:'stackedTurn',group:'special'},
+  stackedU3:{...track('Stacked U-turn ×3','1 × 3 · drops 1 level',colors[9],stackedTurn(3),0,0,bothLevels(row(3))),type:'stackedTurn',group:'special'},
+  bumper:{...brick('Bumper brick','Adds forward momentum',colors[0],'bumper',[p(west,0),p(east,2)],flat(1)),settings:bumperSettings,group:'special'},
+  portalIn:{...brick('Entry portal brick','Sends to a linked exit portal',colors[10],'portalIn',[{...p(west,0),role:'in'},{...p(east,2),role:'in'}]),settings:portalSettingsIn,mount:[0,0,-1],group:'special'},
+  portalOut:{...brick('Exit portal brick','Receives and releases marbles',colors[14],'portalOut',[{...p(west,0),role:'in'},{...p(east,2),role:'out'}]),settings:portalSettingsOut,mount:[0,0,-1],group:'special'},
+  catchPlate:plate('Catch plate',2,[1,0],colors[6]),
+  catchPlateLarge:plate('Centre-drain catch plate',3,[0,0],colors[5]),
+  elevator:{...brick('Elevator brick','One marble at a time · rises 1 level',colors[1],'elevator',[
+    {...p(west,0),role:'in'},...edges.map(([x,y],heading)=>({...p([x,y,1],heading),role:'out'}))
+  ],line(west,[0,0,-.08])),cells:[[0,0,0],[0,0,1]],settings:elevatorSettings,group:'special'},
+  loop:specialTrack('Loop path','Same-level return · 3 levels high',colors[11],'loop',[loopPoints],levelCells(turnCells(3),3),[
+    p(loopPoints[0],0),p(loopPoints.at(-1),0)
+  ]),
+  split:specialTrack('Split ramp','Randomly chooses one of two downhill exits',colors[13],'split',[splitEntry,...splitBranches],[
+    [0,0,0],[0,0,-1],[1,0,-1],[1,0,-2],[1,-1,-1],[1,-1,-2],[1,1,-1],[1,1,-2]
+  ],[{...p(west,0),role:'in'},...splitBranches.map((branch,i)=>({...p(branch.at(-1),i?3:1),role:'out'}))]),
+  gather:specialTrack('Gathering ramp brick','Two entries merge into one lower outlet',colors[12],'gather',[...gatherBranches,gatherOutlet],[
+    [0,-1,0],[0,-1,-1],[0,1,0],[0,1,-1],[0,0,-1]
+  ],[
+    ...gatherPaths.map((branch,i)=>({...p(branch[0],i?3:1),role:'in'})),
+    {...p([.5,0,-1],2),role:'out'}
+  ],{mount:[0,0,-2],structural:true}),
+  beltBrick:{...brick('Conveyor brick','Powered flat groove',colors[7],'belt',[{...p(west,0),role:'in'},{...p(east,2),role:'out'}],flat(1)),group:'special'},
+  beltPath:specialTrack('Conveyor path','Powered flat path · 2 cells',colors[7],'belt',[flat(2)],row(2),[
+    {...p(west,0),role:'in'},{...p(end(2),2),role:'out'}
+  ]),
+  beltClimb:specialTrack('Conveyor climb','Powered uphill · rises 1 level',colors[6],'belt',[descent(flat(2),-1)],levelCells(row(2),2),[
+    {...p(west,0),role:'in'},{...p([1.5,0,1],2),role:'out'}
+  ]),
+  beltTurn:specialTrack('Conveyor climb turn','Powered uphill quarter turn · rises 1',colors[6],'belt',[climbingTurn],levelCells(cell,2),[
+    {...p(west,0),role:'in'},{...p([0,.5,1],3),role:'out'}
+  ]),
   starter:{...brick('Marble starter','Gravity feed',colors[1],'starter',[p(east,2)],starterPoints),group:'special'},
   dropPoint:{...brick('Marble drop point','Drops into open air',colors[0],'drop',[],[]),group:'special'},
   catch:{...brick('Catch bowl','Collects marbles',colors[12],'catch',[p(west,0)],catchPoints),group:'special'}
@@ -94,7 +178,23 @@ export function screenHeading(heading,view){
 }
 export const headingFor=(piece,heading)=>rotation((piece.mirrored?-heading:heading)+piece.r);
 export const isSource=kind=>['starter','drop'].includes(parts[kind].type);
-export const canReplicate=kind=>['brickStraight','straight1','straight2','straight3','ramp1','ramp2'].includes(kind);
+export const canReplicate=kind=>['brickStraight','straight1','straight2','straight3','ramp1','ramp2','ramp3x2','ramp3','beltBrick','beltPath','beltClimb'].includes(kind);
+export function normalizeSetting(kind,field,value){
+  const setting=parts[kind].settings?.find(setting=>setting.field===field);
+  if(!setting)return undefined;
+  if(setting.options)return setting.options.some(([id])=>id===value)?value:setting.value;
+  return clamp(Number.isFinite(value)?Math.round(value):setting.value,setting.min,setting.max);
+}
+export const optionValue=(piece,field)=>piece[field]??parts[piece.kind].settings?.find(setting=>setting.field===field)?.value;
+export const isPortal=piece=>piece?.kind==='portalIn'||piece?.kind==='portalOut';
+export const compatibleRoles=(a,b)=>!a.role||!b.role||a.role!==b.role;
+export const plateSurface=(part,x,y)=>{
+  const centre=part.plateSize===2?.5:0;
+  const radius=part.plateSize*.493;
+  const t=Math.min(1,Math.hypot(x-part.drain[0],y-part.drain[1])/(radius+(part.plateSize===2?.60:0)));
+  const rim=Math.min(1,Math.hypot(x-centre,y-centre)/radius);
+  return -.16+.29*t+.06*rim**4;
+};
 export const worldPoint = (piece,point)=>{
   const [x,y]=rotate(point[0],piece.mirrored?-point[1]:point[1],piece.r);
   return [piece.x+x,piece.y+y,piece.z+1+point[2]];
@@ -103,13 +203,23 @@ export const key = (x,y,z)=>[x,y,z].map(v=>Math.round(v*1000)/1000).join(',');
 export const cellsFor = piece=>parts[piece.kind].cells.map(([x,y,z])=>{
   const [u,v]=rotate(x,piece.mirrored?-y:y,piece.r);return [u+piece.x,v+piece.y,z+piece.z];
 });
-export const active = (piece,index)=>parts[piece.kind].type!=='fall'||!!(piece.mask&(1<<index));
+export function active(piece,index){
+  switch(parts[piece.kind].type){
+    case 'fall':return !!(piece.mask&(1<<index));
+    case 'portalIn':return index===optionValue(piece,'portalEntry');
+    case 'portalOut':return index===0?optionValue(piece,'portalIntake')!==0:optionValue(piece,'portalExit')===0;
+    case 'elevator':return index===0||index===optionValue(piece,'liftExit')+1;
+    default:return true;
+  }
+}
 export const portFor = (piece,index)=>{
   const port=parts[piece.kind].ports[index];
-  return {piece,index,at:worldPoint(piece,port.v),heading:headingFor(piece,port.heading),active:active(piece,index)};
+  return {piece,index,at:worldPoint(piece,port.v),heading:headingFor(piece,port.heading),role:port.role,active:active(piece,index)};
 };
 export const portsFor = piece=>parts[piece.kind].ports.map((_,i)=>portFor(piece,i));
-export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16,mirrored:false,dropDirection:-1});
+export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16,mirrored:false,dropDirection:-1,
+  ...Object.fromEntries((parts[kind].settings??[]).map(setting=>[setting.field,setting.value]))
+});
 export const pieceColor=(world,piece)=>piece.color || world.palette[piece.kind] || parts[piece.kind].color;
 export function indexes(pieces) {
   const cells=new Map(), ports=new Map(), columns=new Map(), byId=new Map();
@@ -132,7 +242,7 @@ export function indexes(pieces) {
   for(const piece of pieces){
     if(!parts[piece.kind].brick)continue;
     const above=cells.get(key(piece.x,piece.y,piece.z+1));
-    if(above&&parts[above.kind].brick&&above.kind!=='fall'&&!portsFor(piece).some(port=>connects(port,index))){
+    if(above&&(parts[above.kind].brick||parts[above.kind].mount)&&!['fall','plate','portalIn','portalOut'].includes(parts[above.kind].type)&&!portsFor(piece).some(port=>connects(port,index))){
       index.supports.add(piece.id);
     }
   }
@@ -140,7 +250,7 @@ export function indexes(pieces) {
 }
 export function connects(port, index) {
   if(!port.active)return undefined;
-  return index.ports.get(key(...port.at))?.find(other=>other.piece.id!==port.piece.id&&other.active&&rotation(other.heading+2)===port.heading);
+  return index.ports.get(key(...port.at))?.find(other=>other.piece.id!==port.piece.id&&other.active&&compatibleRoles(port,other)&&rotation(other.heading+2)===port.heading);
 }
 export function portState(port,index) {
   if(!port.active)return 'closed';
@@ -164,7 +274,7 @@ export function snapChoices(kind,target,variant={},endIndex=null) {
       if(endIndex!==null&&i!==endIndex)continue;
       const port=parts[kind].ports[i];
       const piece={...makePiece('preview',kind,0,0,0,r),...variant,r};
-      if(!active(piece,i)||rotation(headingFor(piece,port.heading)+2)!==target.heading)continue;
+      if(!active(piece,i)||!compatibleRoles(port,target)||rotation(headingFor(piece,port.heading)+2)!==target.heading)continue;
       const [x,y,z]=worldPoint(piece,port.v);
       [piece.x,piece.y,piece.z]=target.at.map((value,axis)=>Math.round(value-[x,y,z][axis]));
       if(key(...portFor(piece,i).at)===key(...target.at))choices.push({piece,i});
@@ -209,6 +319,19 @@ export function starterWorld(blank=false){
   return world;
 }
 function isPaint(value){return typeof value==='string'&&/^#[\da-f]{6}$/i.test(value);}
+export const guideDefaults=Object.freeze({up:false,down:false,depth:3,below:'inherit',color:'#40b9e7'});
+export const belowViews=Object.freeze({
+  inherit:'Layer settings',highlight:'Highlight',tint:'Tint',solid:'Solid',
+  dim:'Dim',transparent:'Transparent',outline:'Outline',hidden:'Hidden'
+});
+export function normalizeGuides(value={}){
+  const depth=Number.isFinite(value.depth)?clamp(Math.round(value.depth),1,12):guideDefaults.depth;
+  return {
+    up:value.up===true,down:value.down===true,depth,
+    below:Object.hasOwn(belowViews,value.below)?value.below:guideDefaults.below,
+    color:isPaint(value.color)?value.color:guideDefaults.color
+  };
+}
 export function parseWorld(value) {
   const input=value?.world??value;
   if(!input||!Array.isArray(input.pieces)||input.pieces.length>MAX_PARTS)throw Error('Choose a valid Marble World file (up to 20,000 pieces).');
@@ -225,6 +348,9 @@ export function parseWorld(value) {
     if(Number.isInteger(data.exits))piece.exits=data.exits&15;
     if(data.ccw===true)piece.ccw=true;
     if(data.mirrored===true)piece.mirrored=true;
+    if(data.guides&&typeof data.guides==='object')piece.guides=normalizeGuides(data.guides);
+    for(const {field} of parts[piece.kind].settings??[])piece[field]=normalizeSetting(piece.kind,field,data[field]);
+    if(piece.kind==='portalIn'&&Number.isSafeInteger(data.portalTo)&&data.portalTo>0)piece.portalTo=data.portalTo;
     if(Number.isInteger(data.dropDirection)&&data.dropDirection>=-1&&data.dropDirection<4)piece.dropDirection=data.dropDirection;
     if(Number.isInteger(data.count))piece.count=clamp(data.count,1,120);
     if(Number.isSafeInteger(data.liftParent)&&data.liftParent>0)piece.liftParent=data.liftParent;
@@ -235,6 +361,8 @@ export function parseWorld(value) {
     }
     result.pieces.push(piece);
   }
+  const exitIds=new Set(result.pieces.filter(piece=>piece.kind==='portalOut').map(piece=>piece.id));
+  for(const piece of result.pieces)if(piece.portalTo&&!exitIds.has(piece.portalTo))delete piece.portalTo;
   for(const [kind,color] of Object.entries(input.palette??{}))if(Object.hasOwn(parts,kind)&&isPaint(color))result.palette[kind]=color;
   if(Array.isArray(input.sets)){
     const sets=input.sets.slice(0,64).filter(set=>set&&typeof set.name==='string'&&Array.isArray(set.marbles)).map(set=>({
@@ -250,12 +378,21 @@ export function parseWorld(value) {
 export const length3=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
 export const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const center = [0,0,-.055];
-export const routeFor = (piece,entry,exit)=>{
+export const routeFor = (piece,entry,exit,landing)=>{
   const part=parts[piece.kind];
   const a=part.ports[entry]?.v;
   const b=part.ports[exit]?.v;
   let path;
   switch(part.type){
+    case 'plate':{
+      const [x,y]=part.drain, rim=landing??worldPoint(piece,[x,y,.02]),hole=worldPoint(piece,[x,y,-.19]);
+      return line(rim,hole,16);
+    }
+    case 'portalIn':path=line(a??[0,0,.03],[0,0,-.15]);break;
+    case 'portalOut':path=flatten(line(a??[0,0,-.05],[0,0,-.10]),line([0,0,-.10],b??[0,0,-.24]));break;
+    case 'elevator':path=exit===undefined?part.points:line([0,0,.92],b);break;
+    case 'split':path=splitPaths[exit===2?1:0];break;
+    case 'gather':path=gatherPaths[entry===1?1:0];break;
     case 'starter':path=starterPoints;break;
     case 'catch':path=a?catchPoints:line(center,[.12,0,-.085]);break;
     case 'fall':path=a?line(a,[0,0,-.14]):line([0,0,.12],[0,0,-.17]);break;
@@ -278,13 +415,25 @@ function sample(route,at){
   return lerp(points[i-1],points[i],(bounded-distance[i-1])/(distance[i]-distance[i-1]||1));
 }
 function landingRoutes(piece){
-  const type=parts[piece.kind].type;
+  const part=parts[piece.kind],{type}=part;
+  if(type==='plate'){
+    const size=part.plateSize,centre=size===2?.5:0,radius=size*.493,steps=size*7;
+    const points=[];
+    for(let j=0;j<=steps;j++)for(let i=0;i<=steps;i++){
+      const x=centre-radius+i*radius*2/steps,y=centre-radius+j*radius*2/steps;
+      if(Math.hypot(x-centre,y-centre)<=radius)points.push(worldPoint(piece,[x,y,plateSurface(part,x,y)]));
+    }
+    return points;
+  }
+  if(type==='portalIn')return optionValue(piece,'portalEntry')===2?[worldPoint(piece,[0,0,0])]:[];
+  if(type==='portalOut')return optionValue(piece,'portalIntake')!==1?[worldPoint(piece,[0,0,0])]:[];
   if(['fall','redirect','dead','catch'].includes(type))return [worldPoint(piece,[0,0,0])];
-  return (parts[piece.kind].points??[]).map(point=>worldPoint(piece,point));
+  if(['split','gather','elevator','loop','stackedTurn','belt','bumper'].includes(type))return [];
+  return (part.points??[]).map(point=>worldPoint(piece,point));
 }
 export class Run {
-  constructor(world,index){
-    this.world=world;this.index=index;this.balls=[];this.redirects=new Map();this.caught=0;this.lost=0;this.released=0;
+  constructor(world,index,random=Math.random){
+    this.world=world;this.index=index;this.random=random;this.lifts=new Map();this.jammedLifts=new Set();this.merges=new Map();this.balls=[];this.redirects=new Map();this.caught=0;this.lost=0;this.released=0;
     this.starters=world.pieces.filter(p=>isSource(p.kind)).map(piece=>({piece,remaining:piece.count,wait:.1}));
     this.remaining=this.starters.reduce((sum,s)=>sum+s.remaining,0);
     this.landings=new Map();
@@ -299,11 +448,16 @@ export class Run {
     }
     this.marbleSet=world.sets[world.set]?.marbles??stockSets[0].marbles;
   }
-  enter(ball,piece,entry,speed){
+  enter(ball,piece,entry,speed,landing){
     const part=parts[piece.kind];
     let exit=entry===1?0:1;
     if(part.brick&&part.type!=='route')exit=undefined;
     if(part.type==='starter')exit=0;
+    if(part.type==='bumper')exit=entry===1?0:1;
+    if(part.type==='belt'){exit=1;ball.boosted=false;}
+    if(part.type==='portalOut')exit=optionValue(piece,'portalExit')===0?1:undefined;
+    if(part.type==='split')exit=this.random()<.5?1:2;
+    if(part.type==='gather')exit=2;
     if(part.type==='dead')exit=entry===undefined?0:undefined;
     if(part.type==='redirect'){
       const direction=piece.ccw?-1:1;
@@ -314,8 +468,66 @@ export class Run {
     }
     ball.piece=piece;ball.entry=entry;ball.exit=exit;ball.mode='route';ball.at=0;ball.velocity=speed;
     ball.next=exit===undefined?undefined:connects(portFor(piece,exit),this.index);
-    ball.route=measure(routeFor(piece,entry,exit));
+    ball.route=measure(routeFor(piece,entry,exit,landing));
     ball.pos=ball.route.points[0];
+  }
+  portalRelease(ball){
+    const target=this.index.byId.get(ball.piece.portalTo);
+    if(target?.kind!=='portalOut'){ball.mode='stopped';ball.velocity=0;return;}
+    const position=worldPoint(target,[0,0,-.05]);
+    if(this.balls.some(other=>other!==ball&&other.mode!=='caught'&&length3(other.pos,position)<marbleSpacing)){
+      ball.mode='portalWait';
+      ball.waited??=0;
+      if(ball.waited>4){ball.mode='stopped';ball.velocity=0;delete ball.waited;}
+      return;
+    }
+    delete ball.waited;
+    this.enter(ball,target,undefined,Math.max(1.1,ball.velocity));
+  }
+  queueLift(ball){
+    const id=ball.piece.id,lift=this.lifts.get(id);
+    if(this.jammedLifts.has(id)){ball.mode='stopped';ball.velocity=0;return;}
+    if(lift){ball.mode='liftWait';ball.velocity=0;return;}
+    this.lifts.set(id,{ball,elapsed:0,returning:false});
+    ball.mode='lifting';ball.velocity=0;
+  }
+  liftHeight(id){
+    const lift=this.lifts.get(id);
+    if(!lift)return 0;
+    return lift.returning?1-smooth(clamp(lift.elapsed/.52,0,1)):smooth(clamp(lift.elapsed/.72,0,1));
+  }
+  updateLifts(delta){
+    for(const [id,lift] of this.lifts){
+      lift.elapsed+=delta;
+      if(lift.returning){
+        if(lift.elapsed>=.52)this.lifts.delete(id);
+        continue;
+      }
+      const {ball}=lift,piece=ball.piece;
+      ball.pos=worldPoint(piece,[0,0,-.08+this.liftHeight(id)]);
+      if(lift.elapsed<.72)continue;
+      const exit=optionValue(piece,'liftExit')+1;
+      const target=portFor(piece,exit);
+      if(this.balls.some(other=>other!==ball&&['route','fall','stopped'].includes(other.mode)&&length3(other.pos,target.at)<marbleSpacing*.82)){
+        if(lift.elapsed<4.72)continue;
+        ball.mode='stopped';this.jammedLifts.add(id);
+      }else{
+        ball.exit=exit;ball.entry=undefined;ball.mode='route';ball.at=0;ball.velocity=1.7;
+        ball.next=connects(target,this.index);
+        ball.route=measure(routeFor(piece,undefined,exit));ball.pos=ball.route.points[0];
+      }
+      lift.elapsed=0;lift.returning=true;
+    }
+  }
+  reserveMerge(ball){
+    const id=ball.piece.id,owner=this.merges.get(id);
+    if(owner===ball)return true;
+    if(owner){
+      const outlet=portFor(ball.piece,2).at;
+      if(owner.mode!=='caught'&&owner.mode!=='lost'&&
+        (owner.piece.id===id||length3(owner.pos,outlet)<marbleSpacing))return false;
+    }
+    this.merges.set(id,ball);return true;
   }
   fall(ball,horizontal,port){
     const [dx,dy]=port?edges[port.heading]:[0,0];
@@ -334,7 +546,13 @@ export class Run {
     const {piece}=ball;
     const type=parts[piece.kind].type;
     if(type==='catch'){ball.mode='caught';ball.time=.65;this.caught++;return;}
-    if(type==='fall'){this.fall(ball,0);return;}
+    if(type==='fall'||type==='plate'||(type==='portalOut'&&ball.exit===undefined)){this.fall(ball,0);return;}
+    if(type==='portalIn'){this.portalRelease(ball);return;}
+    if(type==='elevator'&&ball.exit===undefined){this.queueLift(ball);return;}
+    if(type==='bumper'){
+      const launch=Math.sqrt(2*gravity*optionValue(piece,'strength'));
+      if(launch>ball.velocity){ball.boosted=true;ball.velocity=launch;}
+    }
     if(type==='redirect'&&ball.exit===undefined){ball.mode='stopped';return;}
     if(type==='dead'&&ball.exit===undefined){
       this.fall(ball,ball.velocity,{heading:headingFor(piece,2)});
@@ -367,6 +585,7 @@ export class Run {
   }
   update(delta){
     if(delta<=0)return;
+    this.updateLifts(delta);
     if(this.remaining){
       const contacts=new Map();
       for(const ball of this.balls)if(ball.mode!=='caught')indexBall(contacts,ball);
@@ -378,31 +597,56 @@ export class Run {
     }
     for(const ball of this.balls){
       if(ball.mode==='caught'){ball.time-=delta;continue;}
+      if(ball.mode==='portalWait'){ball.waited+=delta;this.portalRelease(ball);continue;}
+      if(ball.mode==='liftWait'){this.queueLift(ball);continue;}
+      if(ball.mode==='mergeWait'){
+        if(!this.reserveMerge(ball)){
+          if(this.merges.get(ball.piece.id)?.mode==='stopped')ball.mode='stopped';
+          continue;
+        }
+        ball.mode='route';ball.velocity=.85;
+      }
       if(ball.mode==='route'){
         const tangent=routeTangent(ball);
+        ball.tangent=tangent;
         const type=parts[ball.piece.kind].type;
-        const guided=['catch','redirect','fall'].includes(type);
-        const drag=.10*Math.sign(ball.velocity)+ball.velocity*(type==='route'?.085:.065);
-        const speed=ball.velocity+(-tangent[2]*9.8-drag)*delta;
-        ball.velocity=clamp(speed,-6.5,6.5);
+        const guided=['catch','redirect','fall','plate','portalIn','portalOut','belt','bumper'].includes(type);
+        const boosted=ball.boosted&&ball.velocity>0;
+        const drag=boosted?gravity*Math.hypot(tangent[0],tangent[1]):.10*Math.sign(ball.velocity)+ball.velocity*(type==='route'?.085:.065);
+        const speed=ball.velocity+(-tangent[2]*gravity-drag)*delta;
+        ball.velocity=clamp(speed,-maxSpeed,maxSpeed);
+        if(boosted&&ball.velocity<=0){ball.boosted=false;ball.velocity=0;}
+        if(type==='belt')ball.velocity=Math.max(2.7,ball.velocity);
+        if(type==='loop'&&ball.velocity<0&&Math.abs(tangent[2])<.035){ball.mode='stopped';ball.velocity=0;continue;}
+        if(type==='loop'&&ball.pos[2]>ball.piece.z+2.42&&ball.velocity**2<gravity*1.1){
+          this.fall(ball,0);
+          [ball.vx,ball.vy,ball.vz]=tangent.map(component=>component*ball.velocity);
+          continue;
+        }
         if(type==='dead'&&ball.entry!==undefined&&speed<.025&&speed>-.035){
           ball.mode='stopped';ball.velocity=0;continue;
         }
-        if(guided&&ball.velocity>=0)ball.velocity=Math.max(.46,ball.velocity);
+        if(guided&&ball.velocity>=0)ball.velocity=Math.max(type==='plate'?.79:.46,ball.velocity);
         if(!guided&&Math.abs(ball.velocity)<.015&&Math.abs(tangent[2])<.015){
           ball.mode='stopped';ball.velocity=0;continue;
         }
-        ball.at=clamp(ball.at+ball.velocity*delta,0,ball.route.length);
+        const nextAt=clamp(ball.at+ball.velocity*delta,0,ball.route.length);
+        const gate=ball.route.length-1.45;
+        if(type==='gather'&&ball.velocity>0&&nextAt>=gate&&!this.reserveMerge(ball)){
+          ball.at=gate;ball.pos=sample(ball.route,gate);ball.mode='mergeWait';ball.velocity=0;
+          continue;
+        }
+        ball.at=nextAt;
         ball.pos=sample(ball.route,ball.at);
         if(ball.velocity>0&&ball.at>=ball.route.length-.0001)this.finishRoute(ball);
         if(ball.velocity<0&&ball.at<=.0001)this.finishRoute(ball,true);
       }else if(ball.mode==='fall'){
         const prevZ=ball.pos[2];
-        ball.vz=Math.max(-24,ball.vz-9.8*delta);
+        ball.vz=Math.max(-24,ball.vz-gravity*delta);
         ball.pos=[ball.pos[0]+ball.vx*delta,ball.pos[1]+ball.vy*delta,ball.pos[2]+ball.vz*delta];
         const [x,y,z]=ball.pos;
         const candidates=this.landings.get(key(Math.round(x),Math.round(y),0))??[];
-        let landed, nearest=.27;
+        let landed,nearest=.27;
         for(const location of candidates){
           const [tx,ty,tz]=location.position;
           if(location.piece.id===ball.from||tz>prevZ+.001||tz<z)continue;
@@ -412,7 +656,7 @@ export class Run {
         if(landed){
           const {piece,position}=landed;
           const type=parts[piece.kind].type;
-          if(['fall','redirect','dead','catch'].includes(type))this.enter(ball,piece,undefined,Math.max(.8,Math.abs(ball.vz)*.35));
+          if(['fall','redirect','dead','catch','plate','portalIn','portalOut'].includes(type))this.enter(ball,piece,undefined,Math.max(.8,Math.abs(ball.vz)*.35),position);
           else{
             const [dx,dy]=rotate(1,0,piece.r);
             const entry=ball.vx*dx+ball.vy*dy<-.05?1:0;
@@ -458,6 +702,9 @@ function nearbyBalls(grid,point){
   return result;
 }
 function contactMotion(ball,normal){
+  if(['lifting','liftWait','portalWait','mergeWait'].includes(ball.mode))return {
+    speed:0,mobility:0,apply:()=>{}
+  };
   const falling=ball.mode==='fall';
   const tangent=falling?normal:routeTangent(ball);
   const projection=dot(tangent,normal);
@@ -472,7 +719,7 @@ function contactMotion(ball,normal){
       }else if(!atBoundary){
         ball.at=clamp(ball.at+projection*separation,0,ball.route.length);
         ball.pos=sample(ball.route,ball.at);
-        ball.velocity=clamp(ball.velocity+projection*impulse,-6.5,6.5);
+        ball.velocity=clamp(ball.velocity+projection*impulse,-maxSpeed,maxSpeed);
         if(Math.abs(ball.velocity)>.025)ball.mode='route';
       }
     }

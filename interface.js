@@ -1,4 +1,4 @@
-import {parts, colors, sideNames, headingFor, screenHeading, isSource} from './world.js';
+import {parts, colors, sideNames, headingFor, screenHeading, isSource, optionValue, guideDefaults, belowViews} from './world.js';
 import {createCatalogue} from './catalogue.js';
 import {sampleCourses} from './courses.js';
 import {createBuildControls} from './build-controls.js';
@@ -6,6 +6,7 @@ import {bindDragHandle,confirmPress} from './marking-menu.js';
 import {layouts} from './control-layouts.js';
 
 const icons={
+  portal:'<circle cx="12" cy="12" r="8"/><path d="M7 12h8m-3-3 3 3-3 3"/>',
   mirror:'<path d="M12 3v18M9 6l-6 3v6l6 3zM15 6l6 3v6l-6 3z"/>',
   heading:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -267,6 +268,15 @@ export function mountInterface(root){
     if(isSource(piece.kind)){
       markup='<label class="field">Marbles loaded<input id="marbleCount" type="number" min="1" max="120" value="'+piece.count+'"></label>';
       if(data.type==='drop')markup+='<label class="field">Drop direction<select id="dropDirection">'+directionOptions(piece)+'</select></label>';
+    }else if(data.settings){
+      markup='<div class="fields">'+data.settings.map(({field,label,min,max,options})=>{
+        const value=optionValue(piece,field);
+        const control=options?'<select data-machine-setting="'+field+'">'+optionList(options.map(([id,text])=>[
+          String(id),typeof text==='number'?sideNames[headingFor(piece,text)]:text
+        ]),String(value))+'</select>':
+          '<input type="number" min="'+min+'" max="'+max+'" data-machine-setting="'+field+'" value="'+value+'">';
+        return '<label class="field">'+label+control+'</label>';
+      }).join('')+'</div>';
     }else {
       const redirect=data.type==='redirect',field=redirect?'exits':'mask';
       markup='<p>'+(redirect?'Choose which sides marbles can exit.':'Open or close each side entry.')+'</p><div class="fields">'+data.ports.map(({heading},i)=>'<label class="field inline">'+directionLabel(headingFor(piece,heading),view)+'<input type="checkbox" data-side="'+i+'"'+(piece[field]&(1<<i)?' checked':'')+'></label>').join('')+'</div>';
@@ -287,6 +297,60 @@ export function mountInterface(root){
       };
     }
     if($('redirectOrder'))$('redirectOrder').onchange=e=>game.configure(id,'ccw',(e.target.value==='ccw')!==piece.mirrored);
+    for(const input of dialog.querySelectorAll('[data-machine-setting]')){
+      input.onchange=event=>{
+        const element=event.target;
+        element.value=game.configure(id,element.dataset.machineSetting,element.type==='number'?element.valueAsNumber:Number(element.value));
+      };
+    }
+  }
+  function showGuides(id){
+    const piece=game.state().world.pieces.find(item=>item.id===id);
+    if(!piece||game.state().playing)return;
+    const state=piece.guides??guideDefaults;
+    showDialog('Piece guides','<div class="fields">'+
+      '<label class="field inline">Grid lines above<input type="checkbox" data-guide="up"'+(state.up?' checked':'')+'></label>'+
+      '<label class="field inline">Grid lines below<input type="checkbox" data-guide="down"'+(state.down?' checked':'')+'></label>'+
+      '<label class="field">Guide length in layers<input type="number" min="1" max="12" data-guide="depth" value="'+state.depth+'"></label>'+
+      '<label class="field">Pieces below this footprint<select data-guide="below">'+optionList(Object.entries(belowViews),state.below)+'</select></label>'+
+      '<label class="field inline">Highlight or tint colour<input type="color" data-guide="color" value="'+state.color+'"></label>'+
+      '</div>');
+    for(const input of dialog.querySelectorAll('[data-guide]')){
+      input.onchange=()=>{
+        const field=input.dataset.guide;
+        const value=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;
+        const changed=game.updateGuides(id,{[field]:value});
+        if(changed&&input.type==='number')input.value=changed[field];
+      };
+    }
+  }
+  function showPortalLinks(id){
+    const {world,playing}=game.state();
+    const piece=world.pieces.find(item=>item.id===id);
+    if(!piece||playing)return;
+    const entry=piece.kind==='portalIn',opposite=entry?'portalOut':'portalIn';
+    const matches=world.pieces.filter(item=>item.kind===opposite);
+    const point=item=>'#'+item.id+' · X '+item.x+', Y '+item.y+', layer '+item.z;
+    if(!matches.length){
+      showDialog('Portal link','<p>Place '+(entry?'an exit portal brick':'an entry portal brick')+' to make a portal link.</p>');return;
+    }
+    const options=entry?[['','Unlinked'],...matches.map(item=>[String(item.id),point(item)])]:
+      [['','Choose an entry portal'],...matches.map(item=>[String(item.id),point(item)+(item.portalTo===piece.id?' (linked)':'')])];
+    const linked=entry?(piece.portalTo?String(piece.portalTo):''):'';
+    showDialog('Portal link','<form id="portalForm"><label class="field">'+(entry?'Exit portal':'Entry portal')+
+      '<select id="portalPartner" '+(entry?'':'required')+'>'+optionList(options,linked)+'</select></label>'+
+      '<div class="dialog-buttons">'+(!entry?'<button type="button" class="button" id="unlinkPortal">Unlink from this exit</button>':'')+
+      '<button type="submit" class="button primary">Apply link</button></div></form>');
+    $('portalForm').onsubmit=event=>{
+      event.preventDefault();
+      const partner=$('portalPartner').value;
+      if(game.linkPortals(entry?id:Number(partner),entry?(partner?Number(partner):null):id))dialog.close();
+    };
+    if($('unlinkPortal'))$('unlinkPortal').onclick=()=>{
+      const partner=matches.find(item=>item.id===Number($('portalPartner').value)&&item.portalTo===id);
+      if(partner&&game.linkPortals(partner.id,null))showPortalLinks(id);
+      else {const feedback=$('dialogNotice');feedback.hidden=false;feedback.textContent='Choose an entry linked to this exit.';}
+    };
   }
   function showRepeat(id){
     const {world,playing}=game.state();
@@ -508,7 +572,7 @@ export function mountInterface(root){
         return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
       });
     };
-    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,repeat:showRepeat,showParts,hideParts,rotateDirection,rememberRotate,reserved});
+    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,portal:showPortalLinks,repeat:showRepeat,guides:showGuides,showParts,hideParts,rotateDirection,rememberRotate,reserved});
     bind('mainMenu',event=>{
       const open=$('mainMenuPanel').hidden;
       menu(open);

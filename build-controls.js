@@ -1,11 +1,11 @@
-import {parts,headingFor,sideNames,screenHeading,isSource,canReplicate} from './world.js';
+import {parts,headingFor,sideNames,screenHeading,isSource,canReplicate,isPortal} from './world.js';
 import {createMarkingMenu,HOLD_DELAY} from './marking-menu.js';
 
 const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const step=(dy)=>clamp(Math.round(-dy/26),-32,32);
 
-export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,repeat,showParts,hideParts,rotateDirection,rememberRotate,reserved=()=>[]}){
+export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,portal,repeat,guides,showParts,hideParts,rotateDirection,rememberRotate,reserved=()=>[]}){
   const overlay=document.createElement('div');
   overlay.className='build-controls';
   scene.append(overlay);
@@ -50,7 +50,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,r
       return [
         change('less','Fewer','minus',()=>game.configure(piece.id,'count',piece.count-1)),
         change('more','More','plus',()=>game.configure(piece.id,'count',piece.count+1)),
-        change('count',String(piece.count)+' loaded','tune',()=>details(piece.id))
+        change('count',type==='drop'?'Drop options':String(piece.count)+' loaded','tune',()=>details(piece.id))
       ];
     }
     const field=type==='fall'?'mask':'exits';
@@ -85,11 +85,12 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,r
     };
     const height={
       id:'height',label:'Height',icon:'move',effect:'height',
-      title:canReplicate(piece.kind)?'Height. Drag to move up or down, or tap for more actions.':'Height. Drag up or down, or tap for Raise and Lower.',
+      title:'Height. Drag to move up or down, or tap for height and guides.',
       children:()=>[
         action('raise','Raise','up',()=>game.movePart(1),'height'),
         action('lower','Lower','down',()=>game.movePart(-1),'height'),
-        ...(canReplicate(piece.kind)?[{...action('repeat','Replicate','copy',()=>repeat(piece.id)),title:'Replicate along'}]:[])
+        ...(canReplicate(piece.kind)?[{...action('repeat','Replicate','copy',()=>repeat(piece.id)),title:'Replicate along'}]:[]),
+        {...action('guides','Guides','frame',()=>guides(piece.id)),title:'Piece guides'}
       ],
       handle:{
         start:()=>{dragHeight=0;},
@@ -103,6 +104,8 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,r
     if(isSource(piece.kind)||['fall','redirect'].includes(parts[piece.kind].type)){
       list.push({id:'options',label:'Options',icon:'tune',children:()=>options(game.state().selected??piece)});
     }
+    if(parts[piece.kind].settings)list.push(action('settings','Options','tune',()=>details(piece.id)));
+    if(isPortal(piece))list.push({...action('portal','Link','portal',()=>portal(piece.id)),title:'Portal link'});
     list.push({...action('delete','Delete','trash',game.remove),danger:true,confirm:true});
     return list;
   }

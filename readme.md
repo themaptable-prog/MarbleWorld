@@ -48,6 +48,28 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 - **Go to layer** shows five levels in either direction. It recentres after each adjustment. **Visibility** styles parts above and below, unused support bricks, and the optional guides one level up and down.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.
 
+## Special parts
+
+| Part | Placement and behavior |
+| --- | --- |
+| U-turns | Level and ramp returns use adjacent lanes with one grid between their centres. The compact bends occupy four or six cells from above. Stacked ramp returns give a one-cell-wide footprint with the two ends at different heights. |
+| Long ramps | The 3-cell ramps descend by 2 or 3 layers. The 3-layer ramp reserves six cells along its slope, so you can use the open space above and below it. |
+| Bumper | Set strength from 1 to 15. A grid of horizontal travel and a grid of climb each use one unit of the added energy. The bumper sends the marble along the track, and ramps convert that motion into height. |
+| Portals | Place an **Entry portal brick** and an **Exit portal brick**. Use the placed piece’s **Portal link** action to pair them. The entry accepts one side or a fall from above. The exit supports local arrivals from above or the side, and releases out the side or through the bottom. |
+| Catch plates | The 2 × 2 plate drains to one side. The 3 × 3 plate drains through its centre. Stack the drain’s mounting seat above a brick or another compatible section of the run. |
+| Elevator | Raises one marble one layer, releases it towards the selected side, and returns for the queue. Use a downhill approach or a conveyor where marbles would otherwise come to rest before reaching it. |
+| Loop | Uses a 3 × 2 footprint over 3 layers. The two ends face the same side. A slow marble rolls back or falls. |
+| Split and gathering ramps | The split drops one layer before choosing either of two exits a second layer down. The gathering ramp takes two higher entries and queues them into one lower exit. Its centre has a mounting seat. |
+| Conveyors | The brick and flat path give marbles forward motion. The uphill versions climb one level, with a straight and a quarter-turn option. Mirror the turn to change its handedness. |
+
+A **connection** joins marble paths. A **mounting seat** is the contact point where one part sits on a supporting brick. When you preview or select a part with a seat, a solid outline shows contact with a brick and a dashed outline shows a gap.
+
+Click the selected card in **Parts** again to close it and disengage placement. On desktop, if moving back into the picker disarmed placement, clicking the card re-arms it.
+
+## Piece guides
+
+Select a brick or path and open **Height → Piece guides**. Turn on grid lines above or below its footprint, then set how many layers they reach. The same menu controls the display of pieces directly beneath the footprint. Highlight and Tint use the selected colour. These view settings are saved with the selected piece and applied while it is selected.
+
 ## Rendering large courses
 
 The editor uses WebGL 2 when available. Static pieces share meshes with recessed channels, and instanced draws reuse a mesh across many placements. The depth buffer handles overlapping surfaces and marbles. Distant pieces use simpler meshes, and the editor redraws when something changes.

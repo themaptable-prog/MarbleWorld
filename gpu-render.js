@@ -1,4 +1,5 @@
-import {parts, MARBLE_RADIUS, routingMarks} from './world.js';
+import {parts, MARBLE_RADIUS, routingMarks, makePiece} from './world.js';
+import {machineFaces,trackSection,beltFaces,bumperFaces,liftPlatform,marblePosition,gatherMount} from './machine-geometry.js';
 
 const grooveWidth=.344, grooveDepth=.232;
 export const marbleElevation=MARBLE_RADIUS-grooveDepth;
@@ -96,15 +97,12 @@ function blockMesh(kind,mask,detail){
   return mesh.vertices;
 }
 
-function trackMesh(points,detail){
+function trackMesh(points,detail,vertical=null){
   const mesh=meshGeometry();
   const increments=detail?8:5;
   const width=.366;
-  const section=points.map(([x,y,z],i)=>{
-    const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
-    const length=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
-    const dx=-(b[1]-a[1])/length,dy=(b[0]-a[0])/length;
-    const at=(offset,height)=>[x+dx*offset,y+dy*offset,z+height];
+  const section=points.map((_,i)=>{
+    const at=(offset,height)=>trackSection(points,i,offset,height,vertical);
     const profile=[at(-width,0)];
     for(let n=0;n<=increments;n++){
       const t=(n/increments-.5)*Math.PI;
@@ -216,13 +214,33 @@ function markMesh(kind,exits,ccw,direction){
   }
   return mesh.vertices;
 }
+function inkMesh(faces,ink){
+  const mesh=meshGeometry();
+  for(const {points,ink:surface} of faces){
+    if(surface!==ink)continue;
+    for(let i=1;i<points.length-1;i++)mesh.triangle(points[0],points[i],points[i+1]);
+  }
+  return mesh.vertices;
+}
+function machineKey(piece,detail,ink){
+  return ['machine',piece.kind,Number(detail),ink,piece.portalEntry??0,piece.portalIntake??0,piece.portalExit??0,piece.liftExit??2].join(':');
+}
 function modelFor(key){
   if(key==='marble')return sphereMesh(10,16,MARBLE_RADIUS);
-  const [kind,mask,detail,direction]=key.split(':');
+  const [kind,mask,detail,direction,...options]=key.split(':');
+  if(kind==='gatherMount')return inkMesh(gatherMount,'body');
+  if(kind==='platform')return inkMesh(liftPlatform(0),'accent');
+  if(kind==='machine'){
+    const piece={...makePiece(0,mask,0,0,0),portalEntry:+options[0],portalIntake:+options[1],portalExit:+options[2],liftExit:+options[3]};
+    return inkMesh(machineFaces(piece,detail==='1'),direction);
+  }
+  if(kind==='beltTrim')return inkMesh(beltFaces(parts[mask]),detail);
+  if(kind==='bumperTrim')return inkMesh(bumperFaces,'accent');
   if(kind==='redirectMark')return markMesh('redirect',Number(mask),detail==='1',-1);
   if(kind==='dropMark')return markMesh('dropPoint',0,false,Number(direction));
   const part=parts[kind];
-  return part.brick?blockMesh(kind,Number(mask),detail==='1'):trackMesh(part.points,detail==='1');
+  return part.brick?blockMesh(kind,Number(mask),detail==='1'):
+    (part.branches??[part.points]).flatMap(path=>trackMesh(path,detail==='1',part.type==='loop'?'loop':part.type==='stackedTurn'?'stacked':null));
 }
 
 export function createGpu(canvas){
@@ -274,7 +292,20 @@ export function createGpu(canvas){
   function registerPiece(grouped,piece,color,alpha,detail){
     const position=[piece.x,piece.y,piece.z+1,(piece.visualRotation??piece.r)*pi2];
     const finish=[piece.mirrored?-1:1,0];
-    group(grouped,meshKey(piece,detail),[...position,...rgb(color),alpha,...finish]);
+    const {type}=parts[piece.kind];
+    if(['plate','portalIn','portalOut','elevator'].includes(type)){
+      const ink=rgb(color);
+      const accent=type==='portalIn'?[.52,.85,1]:type==='portalOut'?[1,.73,.96]:[1,.91,.65];
+      for(const [style,tint] of [['body',ink],['dark',ink.map(value=>value*.61)],['accent',accent]]){
+        group(grouped,machineKey(piece,detail,style),[...position,...tint,alpha,...finish]);
+      }
+    }else group(grouped,meshKey(piece,detail),[...position,...rgb(color),alpha,...finish]);
+    if(type==='belt'){
+      group(grouped,'beltTrim:'+piece.kind+':dark',[...position,.13,.24,.28,alpha,...finish]);
+      group(grouped,'beltTrim:'+piece.kind+':accent',[...position,.75,1,.88,alpha,...finish]);
+    }
+    if(type==='gather')group(grouped,'gatherMount',[...position,...rgb(color),alpha,...finish]);
+    if(type==='bumper')group(grouped,'bumperTrim',[...position,1,.84,.48,alpha,...finish]);
     if(piece.kind==='redirect'){
       group(grouped,'redirectMark:'+piece.exits+':'+Number(piece.ccw),[...position,1,.84,.57,alpha,...finish]);
     }
@@ -282,12 +313,18 @@ export function createGpu(canvas){
       group(grouped,'dropMark:0:0:'+piece.dropDirection,[...position,1,.84,.57,alpha,...finish]);
     }
   }
+  function registerPlatform(grouped,piece,alpha,height){
+    group(grouped,'platform',[
+      piece.x,piece.y,piece.z+1+height,(piece.visualRotation??piece.r)*pi2,
+      .96,.78,.30,alpha,piece.mirrored?-1:1,0
+    ]);
+  }
   function registerBall(grouped,ball){
-    const [x,y,z]=ball.pos;
-    group(grouped,'marble',[x,y,z+marbleElevation,0,...rgb(ball.color),1,1,1]);
+    const center=marblePosition(ball,marbleElevation);
+    group(grouped,'marble',[...center,0,...rgb(ball.color),1,1,1]);
   }
   return {
-    draw(view,width,height,id,objects,moving,balls){
+    draw(view,width,height,model,objects,moving,balls,liftHeights){
       if(gl.isContextLost())return false;
       calls=0;
       gl.viewport(0,0,canvas.width,canvas.height);
@@ -299,14 +336,17 @@ export function createGpu(canvas){
       gl.uniform1f(uniforms.zoom,view.scale);
       gl.uniform1f(uniforms.depthCenter,0);
       const detail=view.scale>=26;
-      if(staticKey!==id){
+      if(staticKey!==model){
         const grouped=new Map();
         for(const obj of objects)registerPiece(grouped,obj.piece,obj.color,obj.alpha,detail);
         upload(grouped,persistent,gl.STATIC_DRAW);
-        staticKey=id;
+        staticKey=model;
       }
       const dynamic=new Map();
       for(const obj of moving)registerPiece(dynamic,obj.piece,obj.color,obj.alpha,detail);
+    for(const obj of [...model.elevators,...moving.filter(obj=>obj.piece.kind==='elevator')]){
+      registerPlatform(dynamic,obj.piece,obj.alpha,liftHeights?.get(obj.piece.id)??0);
+    }
       for(const ball of balls)registerBall(dynamic,ball);
       upload(dynamic,live,gl.DYNAMIC_DRAW);
       for(const prepared of [persistent,live])for(const item of prepared.values()){

@@ -1,5 +1,6 @@
 import {createGpu, marbleElevation} from './gpu-render.js';
 import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS, routingMarks } from './world.js';
+import {machineFaces,verticalFaces,liftPlatform,gatherMount,beltFaces,bumperFaces,marblePosition} from './machine-geometry.js';
 
 function worldPoint(piece,point){
   if(piece.visualRotation===undefined)return gridPoint(piece,point);
@@ -373,14 +374,33 @@ function glass(c,x,y,r,color){
   c.save();c.translate(x-r*.34,y-r*.43);c.rotate(-.55);
   ellipse(c,0,0,r*.32,r*.155,'#ffffffe8');c.restore();
 }
-const piecePoints = piece => {
-  const data=parts[piece.kind];
-  if(!data.brick)return data.points.map(p=>worldPoint(piece,p));
-  return brickHull.map(p=>worldPoint(piece,p));
-};
+const trackPaths=piece=>parts[piece.kind].branches??[parts[piece.kind].points];
+function brickTop(piece){
+  const size=parts[piece.kind].plateSize;
+  if(!size)return brickHull;
+  const c=size===2?.5:0,r=size*.5;
+  return [[c-r,c-r,.12],[c+r,c-r,.12],[c+r,c+r,.12],[c-r,c+r,.12]];
+}
 function centerOf(piece){
-  const points=piecePoints(piece);
-  return points.reduce(([x,y,z],v)=>[x+v[0]/points.length,y+v[1]/points.length,z+v[2]/points.length],[0,0,0]);
+  const def=parts[piece.kind];
+  if(def.plateSize){
+    const centre=def.plateSize===2?.5:0;
+    return worldPoint(piece,[centre,centre,.08]);
+  }
+  if(def.brick)return worldPoint(piece,[0,0,def.type==='elevator'?.53:0]);
+  const points=trackPaths(piece).flat();
+  return worldPoint(piece,points.reduce(([x,y,z],v)=>[x+v[0]/points.length,y+v[1]/points.length,z+v[2]/points.length],[0,0,0]));
+}
+function paintMachineFaces(c,cam,piece,faces,color){
+  const tint={body:color,dark:hue(color,-.40),accent:piece.kind==='portalIn'?'#a0ecff':piece.kind==='portalOut'?'#ffc5f5':'#ffe6a0'};
+  const flat=faces.map(({points,ink})=>{
+    const vertices=points.map(point=>cam.project(worldPoint(piece,point)));
+    return {vertices,ink,depth:vertices.reduce((sum,v)=>sum+v[2],0)/vertices.length};
+  }).sort((a,b)=>a.depth-b.depth);
+  for(const {vertices,ink} of flat){
+    const top=vertices[0][1]-vertices[1][1];
+    polygon(c,vertices,ink==='body'?hue(tint[ink],top<=0?.13:-.12):tint[ink]);
+  }
 }
 const styleFor=(piece,view,index)=>{
   if(view.support&&view.support!=='inherit'&&index.supports?.has(piece.id))return view.support;
@@ -391,16 +411,29 @@ function drawPiece(c,cam,piece,color,style){
   if(style==='hidden')return;
   if(style==='outline'){
     c.save();c.setLineDash([3,3]);c.globalAlpha=.73;
-    if(parts[piece.kind].brick)localPoly(c,cam,piece,brickHull,'#b3cae831','#53658c',1.4);
-    else path(c,piecePoints(piece).map(cam.project),'#53658c',Math.max(1.5,cam.scale*.055));
+    if(parts[piece.kind].brick)localPoly(c,cam,piece,brickTop(piece),'#b3cae831','#53658c',1.4);
+    else for(const vertices of trackPaths(piece))path(c,vertices.map(point=>cam.project(worldPoint(piece,point))),'#53658c',Math.max(1.5,cam.scale*.055));
     c.restore();return;
   }
-  if(cam.scale<24&&!['redirect','drop'].includes(parts[piece.kind].type)){
-    const definition=parts[piece.kind];
+  const definition=parts[piece.kind],detail=cam.scale>=28;
+  const machine=machineFaces(piece,detail);
+  if(machine){
+    const faces=definition.type==='elevator'?[...machine,...liftPlatform(piece.liftHeight??0)]:machine;
+    paintMachineFaces(c,cam,piece,faces,color);
+    return;
+  }
+  if(['loop','stackedTurn'].includes(definition.type)){
+    paintMachineFaces(c,cam,piece,verticalFaces(definition,detail),color);
+    return;
+  }
+  if(definition.type==='gather')paintMachineFaces(c,cam,piece,gatherMount,color);
+  if(cam.scale<24&&!['redirect','drop','belt','bumper'].includes(definition.type)){
     if(!definition.brick){
-      const track=piecePoints(piece).map(cam.project);
-      path(c,track,hue(color,-.24),cam.scale*.65);
-      path(c,track,color,cam.scale*.32);
+      for(const points of trackPaths(piece)){
+        const track=points.map(point=>cam.project(worldPoint(piece,point)));
+        path(c,track,hue(color,-.24),cam.scale*.65);
+        path(c,track,color,cam.scale*.32);
+      }
       return;
     }
     const top=brickHull.map(v=>cam.project(worldPoint(piece,v)));
@@ -421,8 +454,10 @@ function drawPiece(c,cam,piece,color,style){
     }
     return;
   }
-  if(parts[piece.kind].brick)drawBrick(c,cam,piece,color);
-  else drawRibbon(c,cam,piece,parts[piece.kind].points,color);
+  if(definition.brick)drawBrick(c,cam,piece,color);
+  else for(const points of trackPaths(piece))drawRibbon(c,cam,piece,points,color);
+  if(definition.type==='belt')paintMachineFaces(c,cam,piece,beltFaces(definition),'#68818d');
+  if(definition.type==='bumper')paintMachineFaces(c,cam,piece,bumperFaces,color);
 }
 function marker(c,pt,state,scale,hover){
   const [x,y]=pt;
@@ -441,8 +476,57 @@ function marker(c,pt,state,scale,hover){
   }else if(state==='ignored')path(c,[[x-2.7,y],[x+2.7,y]],color,1.3);
   else ellipse(c,x,y,2.2,2.2,undefined,color,1.3);
 }
-function framePiece(c,cam,piece,state){
-  const color=state==='invalid'?'#d93559':state==='preview'?'#6b5fea':'#6549db';
+function focusFootprint(piece,index){
+  const columns=new Map(),below=new Set(),corners=new Map();
+  for(const [x,y,z] of cellsFor(piece)){
+    const cell=key(x,y,0),column=columns.get(cell);
+    if(column){column.bottom=Math.min(column.bottom,z);column.top=Math.max(column.top,z+1);}
+    else columns.set(cell,{x,y,bottom:z,top:z+1});
+  }
+  if(piece.guides.below!=='inherit'){
+    for(const other of index.byId.values()){
+      if(other.id===piece.id)continue;
+      if(cellsFor(other).some(([x,y,z])=>z<(columns.get(key(x,y,0))?.bottom??-Infinity)))below.add(other.id);
+    }
+  }
+  if(piece.guides.up||piece.guides.down){
+    for(const {x,y,top} of columns.values()){
+      for(const u of [-1,1])for(const v of [-1,1]){
+        const adjacentX=columns.get(key(x+u,y,0))?.top===top;
+        const adjacentY=columns.get(key(x,y+v,0))?.top===top;
+        const diagonal=columns.get(key(x+u,y+v,0))?.top===top;
+        if(adjacentX!==adjacentY||(adjacentX&&adjacentY&&diagonal))continue;
+        const corner=[x+u*.5,y+v*.5,top];
+        corners.set(key(...corner),corner);
+      }
+    }
+  }
+  return {piece,index,below,corners:[...corners.values()]};
+}
+function drawFocusGuides(c,cam,focus){
+  if(!focus)return;
+  const {corners,piece:{guides}}=focus;
+  if(!corners.length)return;
+  c.save();c.setLineDash([5,4]);
+  for(const direction of [-1,1]){
+    if(direction<0?!guides.down:!guides.up)continue;
+    const color=direction<0?'#7351ca':'#158899';
+    for(const [x,y,z] of corners){
+      const from=cam.project([x,y,z]),to=cam.project([x,y,z+direction*guides.depth]);
+      if(!cam.top){
+        path(c,[from,to],color,1.45);
+        for(let step=1;step<=guides.depth;step++){
+          const mark=cam.project([x,y,z+step*direction]);
+          path(c,[[mark[0]-3,mark[1]],[mark[0]+3,mark[1]]],color,1.4);
+        }
+      }
+      ellipse(c,from[0],from[1],3.2,3.2,color);
+    }
+  }
+  c.restore();
+}
+function framePiece(c,cam,piece,state,guideColor){
+  const color=guideColor??(state==='invalid'?'#d93559':state==='preview'?'#6b5fea':'#6549db');
   c.save();c.lineJoin='round';c.setLineDash(state==='selected'?[]:[5,4]);
   for(const [x,y,z] of parts[piece.kind].cells){
     const h=parts[piece.kind].brick?z-.986:z+.01;
@@ -452,7 +536,7 @@ function framePiece(c,cam,piece,state){
   c.restore();
 }
 function drawBall(c,cam,ball){
-  const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+marbleElevation]);
+  const p=cam.project(marblePosition(ball,marbleElevation));
   const r=Math.max(1.15,cam.scale*MARBLE_RADIUS);
   if(!cam.top&&ball.mode!=='fall')ellipse(c,p[0],p[1]+r*.76,r*.94,r*.26,'#28224640');
   glass(c,p[0],p[1],r,ball.color);
@@ -546,16 +630,19 @@ export class Board {
     }
   }
   viewItems(world,index,view,cam,effects){
-    const stamp=[this.width,this.height,view.scale,view.panX,view.panY,view.rotation,+view.top,view.layer,view.above,view.below,view.support].join('|');
-    const active=!!(effects.pieces?.size||effects.exiting?.length||effects.above!==undefined||effects.dragging||effects.moving||effects.paint);
+    const stamp=[this.width,this.height,view.scale,view.panX,view.panY,view.rotation,+view.top,view.layer,view.above,view.below,view.support,effects.focus?.piece.id].join('|');
+    const active=!!(effects.pieces?.size||effects.exiting?.length||effects.above!==undefined||effects.dragging||effects.moving||effects.paint||effects.lifts?.size);
     if(!active&&this.viewCache?.stamp===stamp&&this.viewCache.index===index)return this.viewCache;
     const make=(piece,visual,pickable)=>{
-      const style=styleFor(piece,view,index);
-      const fading=piece.z>view.layer&&effects.above!==undefined&&!(index.supports?.has(piece.id)&&view.support!=='inherit');
+      const below=effects.focus?.below.has(piece.id)?effects.focus.piece.guides:null;
+      const override=below&&below.below!=='inherit'?below.below:null;
+      const style=override==='tint'||override==='highlight'?'solid':override??styleFor(piece,view,index);
+      const fading=!override&&piece.z>view.layer&&effects.above!==undefined&&!(index.supports?.has(piece.id)&&view.support!=='inherit');
       if(style==='hidden'&&!fading)return null;
       const [x,y,depth]=cam.project(centerOf(visual)),pad=cam.scale*4;
       if(x<-pad||x>this.width+pad||y<-pad||y>this.height+pad)return null;
-      const color=effects.paint?.ids.has(piece.id)?effects.paint.color:pieceColor(world,piece);
+      const color=below?.below==='tint'?below.color:
+        effects.paint?.ids.has(piece.id)?effects.paint.color:pieceColor(world,piece);
       const opacity=fading?effects.above:(style==='transparent'?.25:1);
       const moving=piece.id===effects.dragging||effects.moving?.has(piece.id);
       const alpha=opacity*(visual.alpha??1)*(moving?.28:1);
@@ -563,7 +650,9 @@ export class Board {
     };
     const drawables=[];
     for(const piece of world.pieces){
-      const item=make(piece,effects.pieces?.get(piece.id)??piece,true);
+      const visual=effects.pieces?.get(piece.id)??piece;
+      const liftHeight=effects.lifts?.get(piece.id);
+      const item=make(piece,liftHeight===undefined?visual:{...visual,liftHeight},true);
       if(item)drawables.push(item);
     }
     for(const visual of effects.exiting??[]){
@@ -579,6 +668,7 @@ export class Board {
       solids:drawables.filter(item=>item.style!=='outline').map(item=>({piece:item.visual,color:item.color,alpha:item.alpha})),
       outlines:drawables.filter(item=>item.style==='outline')
     };
+    model.elevators=model.solids.filter(item=>item.piece.kind==='elevator');
     if(!active)this.viewCache=model;
     return model;
   }
@@ -641,6 +731,12 @@ export class Board {
     const cam=camera(this.width,this.height,view);this.cam=cam;
     if(this.bg)c.clearRect(0,0,this.width,this.height);
     this.sceneBackground(c,world,cam,view,preview,effects);
+    if(selected?.guides){
+      if(this.focusCache?.piece!==selected||this.focusCache?.index!==index)this.focusCache=focusFootprint(selected,index);
+      effects.focus=this.focusCache;
+    }
+    const liftHeights=run?.lifts.size?new Map([...run.lifts.keys()].map(id=>[id,run.liftHeight(id)])):null;
+    if(this.renderer==='Canvas 2D')effects.lifts=liftHeights;
     const model=this.viewItems(world,index,view,cam,effects);
     this.hit=model.hit;
     const previewParts=preview?.pieces??(preview?[preview.piece]:[]);
@@ -648,7 +744,7 @@ export class Board {
     let gpu=false;
     if(this.gpu){
       const ghosts=previewParts.map(piece=>({piece,color:preview.valid?pieceColor(world,piece):'#eb5a7e',alpha:preview.valid?.64:.48}));
-      gpu=this.gpu.draw(view,this.width,this.height,model,model.solids,ghosts,balls);
+      gpu=this.gpu.draw(view,this.width,this.height,model,model.solids,ghosts,balls,liftHeights);
       this.geometry.hidden=!gpu;
       this.renderer=gpu?'WebGL 2':'Canvas 2D';
     }
@@ -662,11 +758,40 @@ export class Board {
         c.restore();
       }
     }
+    if(effects.focus?.piece.guides.below==='highlight'){
+      for(const {piece,visual} of this.hit){
+        if(effects.focus.below.has(piece.id))framePiece(c,cam,visual,'selected',effects.focus.piece.guides.color);
+      }
+    }
+    drawFocusGuides(c,cam,effects.focus);
     if(selected)framePiece(c,cam,effects.pieces?.get(selected.id)??selected,'selected');
     if(effects.selected?.size)for(const {piece} of this.hit){
       if(effects.selected.has(piece.id))framePiece(c,cam,piece,'selected');
     }
     if(preview)for(const piece of previewParts)framePiece(c,cam,piece,preview.valid?'preview':'invalid');
+    for(const piece of [...(selected?[selected]:[]),...previewParts]){
+      const seat=parts[piece.kind].mount;
+      if(!seat)continue;
+      const position=worldPoint(piece,seat);
+      const support=index.cells.get(key(position[0],position[1],position[2]-1));
+      const seated=support&&parts[support.kind].brick;
+      const corners=[[-.28,-.28],[.28,-.28],[.28,.28],[-.28,.28]].map(([x,y])=>cam.project(worldPoint(piece,[seat[0]+x,seat[1]+y,seat[2]+.016])));
+      c.save();c.setLineDash(seated?[]:[3,3]);
+      polygon(c,corners,seated?'#50d6b57a':'#3c3a831c',seated?'#1b9d83':'#6051bd',2);
+      c.restore();
+    }
+    if(selected&&(selected.kind==='portalIn'||selected.kind==='portalOut')){
+      const related=selected.kind==='portalIn'?[index.byId.get(selected.portalTo)]:
+        world.pieces.filter(piece=>piece.kind==='portalIn'&&piece.portalTo===selected.id);
+      c.save();c.setLineDash([5,5]);
+      for(const partner of related){
+        if(!partner||partner.kind===selected.kind)continue;
+        const a=cam.project(worldPoint(selected,[0,0,.08])),b=cam.project(worldPoint(partner,[0,0,.08]));
+        path(c,[a,b],'#7d55d1',2);
+        ellipse(c,b[0],b[1],6,6,'#f4e4ff','#7d55d1',1.4);
+      }
+      c.restore();
+    }
     this.targets=[];
     if(view.connections||view.placing||preview){
       const seen=new Set();
@@ -706,22 +831,28 @@ export class Board {
     const grid=new Map(),{cam}=this,order=[...this.hit].reverse();
     const ordered=[...order.filter(i=>i.style==='solid'||i.style==='dim'),...order.filter(i=>i.style==='transparent'||i.style==='outline')];
     for(const {piece} of ordered){
-      const path=piecePoints(piece).map(cam.project);
-      const polygons=parts[piece.kind].brick?[path]:[];
-      if(polygons.length&&!cam.top){
-        const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,piece.kind==='dropPoint'?-.16:-1])));
-        for(let i=0;i<4;i++){
-          const j=(i+1)%4;
-          polygons.push([path[i],path[j],lower[j],lower[i]]);
+      const definition=parts[piece.kind];
+      const polygons=[],paths=[];
+      if(definition.brick){
+        const localTop=brickTop(piece);
+        const top=localTop.map(point=>cam.project(worldPoint(piece,point)));
+        polygons.push(top);
+        if(!cam.top){
+          const shape=localTop.map(([x,y])=>cam.project(worldPoint(piece,[x,y,piece.kind==='dropPoint'?-.16:-1])));
+          for(let i=0;i<4;i++){
+            const j=(i+1)%4;
+            polygons.push([top[i],top[j],shape[j],shape[i]]);
+          }
         }
-      }
+        if(definition.type==='elevator')polygons.push(localTop.map(([x,y])=>cam.project(worldPoint(piece,[x,y,1.12]))));
+      }else for(const points of trackPaths(piece))paths.push(points.map(point=>cam.project(worldPoint(piece,point))));
       const radius=polygons.length?0:Math.max(6,cam.scale*.30);
       let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-      for(const [x,y] of polygons.length?polygons.flat():path){
+      for(const [x,y] of polygons.length?polygons.flat():paths.flat()){
         left=Math.min(left,x-radius);right=Math.max(right,x+radius);
         top=Math.min(top,y-radius);bottom=Math.max(bottom,y+radius);
       }
-      const entry={piece,path,polygons,radius};
+      const entry={piece,paths,polygons,radius};
       for(let y=Math.floor(top/64);y<=Math.floor(bottom/64);y++){
         for(let x=Math.floor(left/64);x<=Math.floor(right/64);x++){
           const key=x+':'+y;
@@ -736,11 +867,11 @@ export class Board {
   at(x,y){
     if(!this.cam)return undefined;
     const bucket=this.pickGrid().get(Math.floor(x/64)+':'+Math.floor(y/64))??[];
-    for(const {piece,path,polygons,radius} of bucket){
+    for(const {piece,paths,polygons,radius} of bucket){
       if(polygons.length){
         if(polygons.some(polygon=>contains(polygon,x,y)))return piece;
       }else{
-        for(let i=1;i<path.length;i++)if(pointDistance([x,y],path[i-1],path[i])<radius)return piece;
+        for(const chain of paths)for(let i=1;i<chain.length;i++)if(pointDistance([x,y],chain[i-1],chain[i])<radius)return piece;
       }
     }
     return undefined;
@@ -760,10 +891,11 @@ export function drawIcon(canvas,kind,color,variant={}){
   const c=canvas.getContext('2d');c.scale(dpr,dpr);
   const piece={kind,x:0,y:0,z:0,r:0,mask:15,exits:15,dropDirection:-1,...variant};
   const isBrick=parts[kind].brick;
-  const scale=isBrick?32:clamp(77/Math.max(1.6,Math.sqrt(cellsFor(piece).length)*1.52),18,39);
+  const singleBrick=isBrick&&!parts[kind].plateSize&&kind!=='elevator';
+  const scale=singleBrick?32:clamp(77/Math.max(1.6,Math.sqrt(cellsFor(piece).length)*1.52),18,39);
   const view={scale,rotation:0,top:false,panX:0,panY:0};
   const base=camera(w,h,view), center=base.project(centerOf(piece));
-  view.panX=w*.5-center[0];view.panY=h*(isBrick?.33:.47)-center[1];
+  view.panX=w*.5-center[0];view.panY=h*(singleBrick?.33:.47)-center[1];
   const cam=camera(w,h,view);
   drawPiece(c,cam,piece,color,'solid');
 }

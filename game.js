@@ -1,4 +1,4 @@
-import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong} from './world.js';
+import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults} from './world.js';
 import {Board, camera} from './render.js';
 import {sampleCourses} from './courses.js';
 
@@ -81,17 +81,21 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       if(budget>240000||history.length-i>150){history.splice(0,i+1);break;}
     }
   }
-  function edit(callback, animate=false){
+  function edit(callback, animate=false, keepRun=false){
     if(playing)return;
     const previous=snapshot();
     pushHistory(previous);future.length=0;
     callback();
-    clearRun();refresh();
+    if(!keepRun)clearRun();
+    refresh();
     if(animate)animatePieces(previous.world.pieces);
   }
   function refresh(){
     clearConnection();
     map=indexes(world.pieces);revision++;
+    for(const piece of world.pieces){
+      if(piece.portalTo&&map.byId.get(piece.portalTo)?.kind!=='portalOut')delete piece.portalTo;
+    }
     if(filterEnd){
       const target=portByKey(filterEnd);
       if(!target?.active)filterEnd=null;
@@ -146,6 +150,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(armed()&&mouse)updatePreview();
     updateUi();requestDraw();
   }
+  function clearTool(){
+    if(!tool)return;
+    tool=null;preview=null;hover=null;mouse=null;touchArmed=false;
+    clearConnection();updateUi();requestDraw();
+  }
   function selectHand(){
     clearConnection();pieceDrag=null;groupDrag=null;stroke=null;brush=null;filterEnd=null;
     batch.clear();multi=false;copyGroup=null;
@@ -189,7 +198,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function catalogueFits(kind,variant={},end=null){
     if(!filterEnd)return true;
     if(filterCache?.map!==map||filterCache.end!==filterEnd)filterCache={map,end:filterEnd,choices:new Map()};
-    const stamp=JSON.stringify([kind,variant.mirrored,variant.mask,variant.repeat,end]);
+    const settings=parts[kind].settings?.map(({field})=>variant[field]);
+    const stamp=JSON.stringify([kind,variant.mirrored,variant.mask,variant.repeat,settings,end]);
     if(!filterCache.choices.has(stamp)){
       filterCache.choices.set(stamp,placementChoices(kind,portByKey(filterEnd),variant,end).some(choice=>choice.valid));
     }
@@ -212,9 +222,13 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(tool.end!==null||filterEnd){preview=null;return;}
     const hit=board.at(mouse.x,mouse.y);
     let x,y,z=view.layer;
-    const stack=parts[kind].brick&&hit&&parts[hit.kind].brick;
-    if(stack){x=hit.x;y=hit.y;z=hit.z+1;}
-    else [x,y]=board.cam.unproject(mouse.x,mouse.y,z).map(Math.round);
+    const definition=parts[kind];
+    const stack=(definition.brick||definition.mount)&&hit&&parts[hit.kind].brick;
+    if(stack){
+      const seat=definition.mount??[0,0,-1];
+      const anchor=worldPoint({x:0,y:0,z:0,r:tool.r,mirrored:variant.mirrored},seat);
+      x=hit.x-anchor[0];y=hit.y-anchor[1];z=hit.z+(hit.kind==='elevator'?2:1)-anchor[2];
+    }else [x,y]=board.cam.unproject(mouse.x,mouse.y,z).map(Math.round);
     const {repeat,repeatEnd,...settings}=variant;
     const piece={...makePiece('preview',kind,x,y,z,tool.r),...settings};
     preview={...placement(piece,variant),stack:!!stack};
@@ -276,7 +290,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   function movement(piece,steps){
     const result={piece:{...piece,z:piece.z+steps},fill:[],removals:new Set(),valid:Math.abs(piece.z+steps)<=10000};
-    if(parts[piece.kind].brick&&piece.kind!=='dropPoint'&&steps>0){
+    if(parts[piece.kind].brick&&!parts[piece.kind].mount&&!parts[piece.kind].settings&&piece.kind!=='beltBrick'&&piece.kind!=='dropPoint'&&steps>0){
       for(let i=0;i<steps;i++)result.fill.push({...piece,id:'filler'+i,z:piece.z+i,liftParent:piece.id});
     }
     if(parts[piece.kind].brick&&steps<0){
@@ -378,11 +392,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     framePending=false;
     const elapsed=frameTime?clamp((time-frameTime)/1000,0,.125):0;frameTime=time;
     if(playing&&run){
-      const sections=Math.max(1,Math.ceil(elapsed/.0125));
+      const sections=Math.max(1,Math.ceil(elapsed/.009));
       for(let i=0;i<sections;i++)run.update(elapsed/sections);
       dirty=true;
       updateUi();
-      if(!run.remaining&&run.balls.every(ball=>ball.mode==='stopped')){
+      if(!run.remaining&&!run.lifts.size&&run.balls.every(ball=>ball.mode==='stopped')){
         playing=false;complete=true;updateUi();notice('Run complete · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''));
       }
     }
@@ -738,13 +752,14 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const own=parts[source.kind].ports[portIndex]&&portFor(source,portIndex);
     if(!own?.active||(!view.showIgnored&&portDisplayState(own,map)==='ignored'))return;
     const exclude=new Set([id]), candidates=[];
+    const variant=Object.fromEntries((parts[source.kind].settings??[]).map(({field})=>[field,source[field]]));
+    Object.assign(variant,{mirrored:source.mirrored,mask:source.mask});
     for(const entries of map.ports.values()){
       for(const target of entries){
         if(!target.active||target.piece.id===id)continue;
         const joined=connects(target,map);
         if(joined&&joined.piece.id!==id)continue;
-        const options=snapChoices(source.kind,target,{mirrored:source.mirrored,mask:source.mask},portIndex)
-          .filter(choice=>choice.i===portIndex)
+        const options=snapChoices(source.kind,target,variant,portIndex)
           .map(({piece})=>({...source,x:piece.x,y:piece.y,z:piece.z,r:piece.r}))
           .filter(piece=>[piece.x,piece.y,piece.z].every(n=>Math.abs(n)<=10000)&&!blocked(piece,map,exclude));
         const distance=piece=>Math.min(rotation(piece.r-source.r),rotation(source.r-piece.r));
@@ -918,7 +933,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(!valid){notice('The copies cannot fit there.');requestDraw();return;}
     edit(()=>{
       const ids=new Map(pieces.map((piece,index)=>[piece.id,world.next+index]));
-      const copies=pieces.map(piece=>({...piece,id:ids.get(piece.id),liftParent:ids.get(piece.liftParent)}));
+      const copies=pieces.map(piece=>({...piece,id:ids.get(piece.id),liftParent:ids.get(piece.liftParent),portalTo:ids.get(piece.portalTo)??piece.portalTo}));
       world.next+=copies.length;world.pieces.push(...copies);
       batch=new Set(copies.map(piece=>piece.id));
       copyGroup=null;dragPlan=null;
@@ -1023,9 +1038,32 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     else if(field==='mask'&&type==='fall'||field==='exits'&&type==='redirect')value=value&15;
     else if(field==='ccw'&&type==='redirect')value=!!value;
     else if(field==='dropDirection'&&type==='drop')value=clamp(Math.round(value)||0,-1,3);
-    else return undefined;
+    else value=normalizeSetting(piece.kind,field,value);
+    if(value===undefined)return undefined;
     if(piece[field]!==value)edit(()=>{piece[field]=value;});
     return piece[field];
+  }
+  function updateGuides(id,changes){
+    const piece=map.byId.get(id);
+    if(!piece||playing)return null;
+    const previous=piece.guides??guideDefaults,result=normalizeGuides({...previous,...changes});
+    if(Object.keys(result).some(field=>result[field]!==previous[field])){
+      edit(()=>{
+        if(Object.keys(result).every(field=>result[field]===guideDefaults[field]))delete piece.guides;
+        else piece.guides=result;
+      },false,true);
+    }
+    return result;
+  }
+  function linkPortals(entranceId,exitId){
+    const entrance=map.byId.get(entranceId);
+    if(playing||entrance?.kind!=='portalIn'||(exitId!==null&&map.byId.get(exitId)?.kind!=='portalOut'))return false;
+    if((entrance.portalTo??null)===exitId)return true;
+    edit(()=>{
+      if(exitId===null)delete entrance.portalTo;
+      else entrance.portalTo=exitId;
+    });
+    return true;
   }
   function changeSets(action,index,value){
     const set=world.sets[world.set];
@@ -1075,7 +1113,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     updateUi();fit();
   }
   return {
-    start,state,storeWorld,undo,redo,selectHand,selectTool,place,rotatePart,remove,movePart,
+    start,state,storeWorld,undo,redo,selectHand,selectTool,clearTool,place,rotatePart,remove,movePart,
     mirrorPart,repeatPiece,previewHeight,finishHeight,runAction,zoom,fit,setLayer,setViewOption,
     setSpaceHeld:value=>{spaceHeld=value;},
     resize:()=>{board.size();requestDraw();},
@@ -1087,7 +1125,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     toggleMulti,rotateBatch,deleteBatch,colorBatch,startCopy,setBrush,
     beginPieceDrag,movePieceDrag,finishPieceDrag,
     chooseBoardEnd,clearFilter:()=>setFilterEnd(null),chooseConnection,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
-    paint,configure,changeSets,save,openSaved,
+    paint,configure,updateGuides,linkPortals,changeSets,save,openSaved,
     setTheme:theme=>{if(['clouds','construction','laser'].includes(theme)&&theme!==world.theme)edit(()=>{world.theme=theme;});},
     rename:name=>{if(typeof name==='string'&&name.trim()&&name.trim()!==title)edit(()=>{title=name.trim().slice(0,60);});},
     openBuiltin:id=>{const course=sampleCourses.find(item=>item.id===id);return !!course&&changeWorld(course.create(),course.name);},

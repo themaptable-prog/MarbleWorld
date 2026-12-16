@@ -1,24 +1,30 @@
-import {parts,colors,sideNames,headingFor,active,isSource,canReplicate} from './world.js';
+import {parts,colors,sideNames,headingFor,active,isSource,canReplicate,normalizeSetting,optionValue} from './world.js';
 import {drawIcon} from './render.js';
 
 const principal=[['all','All'],['brick','Bricks'],['path','Paths'],['turn','Turns'],['drop','Drops'],['special','Special'],['spawn / catch','Spawn / Catch']];
 function tags(kind,part){
-  const result=[part.brick?'Brick':'Path'];
-  if(/curve|^u[23]|^rampU/i.test(kind))result.push('Turn');
-  if(/ramp|fall|^down$/.test(kind)||part.type==='drop')result.push('Drop');
+  const result=part.structural?['Brick','Path']:[part.brick?'Brick':'Path'];
+  if(/curve|^u[23]|^rampU|^stackedU|loop|beltTurn/i.test(kind))result.push('Turn');
+  if(/ramp|fall|^down$|^stackedU|^split|^gather/.test(kind)||part.type==='drop')result.push('Drop');
   if(part.group==='special'||['fall','redirect','dead'].includes(part.type))result.push('Special');
   if(['fall','redirect'].includes(part.type))result.push('Routing');
-  if(['fall','redirect'].includes(part.type)||isSource(kind))result.push('Configurable');
+  if(['fall','redirect'].includes(part.type)||isSource(kind)||part.settings)result.push('Configurable');
   if(canReplicate(kind))result.push('Straight');
   if(part.type==='dead')result.push('Stop');
   if(isSource(kind))result.push('Source','Spawn / Catch');
   if(part.type==='catch')result.push('Finish','Spawn / Catch');
-  if(kind==='down')result.push('Layer transfer');
+  if(part.type==='plate')result.push('Catch / drain','Spawn / Catch');
+  if(kind==='down'||part.type==='elevator')result.push('Layer transfer');
+  if(part.type==='portalIn'||part.type==='portalOut')result.push('Portal link');
+  if(part.type==='belt'||part.type==='elevator'||part.type==='bumper')result.push('Powered');
+  if(part.mount)result.push('Mounting seat');
   result.push(part.ports.length+' '+(part.ports.length===1?'end':'ends'));
   return result;
 }
 const catalogParts=Object.entries(parts).map(([kind,part])=>({kind,part,tags:tags(kind,part)}));
-const defaultVariant=()=>({mask:15,exits:15,count:16,ccw:false,mirrored:false,dropDirection:-1,repeat:1,repeatEnd:1});
+const defaultVariant=kind=>({mask:15,exits:15,count:16,ccw:false,mirrored:false,dropDirection:-1,repeat:1,repeatEnd:1,
+  ...Object.fromEntries((parts[kind]?.settings??[]).map(({field,value})=>[field,value]))
+});
 const swatch=(color,current)=>'<button type="button" class="swatch'+(color===current?' selected':'')+'" aria-label="Colour '+color+'" title="'+color+'" style="background:'+color+'" data-swatch="'+color+'">'+(color===current?'✓':'')+'</button>';
 const chip=(label,attribute,pressed)=>'<button type="button" class="filter-chip" '+attribute+' aria-pressed="'+pressed+'">'+label+'</button>';
 
@@ -30,10 +36,19 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
   let pendingLeave=false,suppressClick=false,drag=null;
   const mouseActivation=event=>event.pointerType==='mouse'||
     (!event.pointerType&&event.detail>0&&matchMedia('(any-hover:hover)').matches);
-  const variantFor=kind=>variants.get(kind)??defaultVariant();
+  const variantFor=kind=>variants.get(kind)??defaultVariant(kind);
   const kindOptions=kind=>{
     const variant=variantFor(kind);
-    return [variant,{...variant,mirrored:!variant.mirrored}];
+    const result=[variant,{...variant,mirrored:!variant.mirrored}];
+    if(!game.state().filterEnd)return result;
+    for(const setting of parts[kind].settings??[]){
+      if(!setting.options)continue;
+      const previous=[...result];
+      for(const [id] of setting.options){
+        if(id!==variant[setting.field])result.push(...previous.map(item=>({...item,[setting.field]:id})));
+      }
+    }
+    return result;
   };
   filters.innerHTML=principal.map(([key,label])=>'<button type="button" class="filter-chip" data-filter="'+key+'">'+label+'</button>').join('');
   filters.addEventListener('click',event=>{
@@ -80,10 +95,10 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     button.setAttribute('aria-expanded',chosen===kind);
     button.classList.toggle('active',chosen===kind);
     button.disabled=model.playing;
-    const settings=chosen===kind?variantFor(kind):fits??defaultVariant();
+    const settings=chosen===kind?variantFor(kind):fits??defaultVariant(kind);
     const color=settings.color||model.world.palette[kind]||part.color;
     const r=chosen===kind?(model.tool?.kind===kind?model.tool.r:orientations.get(kind)??0):0;
-    const key=JSON.stringify([kind,color,r,settings.mask,settings.exits,settings.ccw,settings.mirrored,settings.dropDirection]);
+    const key=JSON.stringify([kind,color,r,settings.mask,settings.exits,settings.ccw,settings.mirrored,settings.dropDirection,part.settings?.map(({field})=>settings[field])]);
     if(!thumbnails.has(key)){
       const sample=document.createElement('canvas');
       drawIcon(sample,kind,color,{...settings,r});
@@ -110,9 +125,12 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     const config=part.type==='fall'?'mask':part.type==='redirect'?'exits':null;
     const piece={kind,r,...variant};
     const heading=index=>headingFor(piece,part.ports[index].heading);
-    const endLabel=index=>'End '+(index+1)+' '+directionLabel(heading(index),model.view);
+    const endLabel=index=>{
+      const role=part.ports[index].role;
+      return (role==='in'?'In':role==='out'?'Out':'End '+(index+1))+' '+directionLabel(heading(index),model.view);
+    };
     const source=isSource(kind),repeatable=canReplicate(kind);
-    const canConfigure=!!config||source||repeatable;
+    const canConfigure=!!config||source||repeatable||!!part.settings;
     const last=rotateDirection();
     const ccw=variant.ccw!==variant.mirrored;
     el.innerHTML='<div class="picker-actions">'+
@@ -151,6 +169,17 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
           chip('Straight down','data-drop-direction="-1"',variant.dropDirection===-1)+
           [0,1,2,3].map(dir=>chip(directionLabel(headingFor(piece,dir),model.view),'data-drop-direction="'+dir+'"',variant.dropDirection===dir)).join('')+'</div></div>');
       }
+      for(const setting of part.settings??[]){
+        const {field,label,min,max,options}=setting;
+        const current=optionValue(piece,field);
+        if(options){
+          el.insertAdjacentHTML('beforeend','<div class="picker-setting"><span>'+label+'</span><div class="part-ports">'+options.map(([value,text])=>{
+            const name=typeof text==='number'?directionLabel(headingFor(piece,text),model.view):text;
+            return chip(name,'data-machine="'+field+'" data-value="'+value+'"',current===value);
+          }).join('')+'</div></div>');
+        }else el.insertAdjacentHTML('beforeend','<label class="picker-count">'+label+' <input type="number" min="'+min+'" max="'+max+'" value="'+current+'" data-machine-input="'+field+'"></label>');
+      }
+      if(part.type==='portalIn')el.insertAdjacentHTML('beforeend','<small class="picker-message">After placing, use Portal link to choose an exit brick.</small>');
       if(repeatable){
         el.insertAdjacentHTML('beforeend','<label class="picker-count" title="Places these pieces in a connected line">Replicate along <input type="number" min="1" max="32" value="'+variant.repeat+'" data-repeat-count></label>'+
           (variant.repeat>1&&!model.filterEnd&&tool?.end==null?'<div class="part-ports" aria-label="Repeat towards">'+
@@ -203,6 +232,11 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     const d=button.dataset;
     if(d.kind){
       if(suppressClick){suppressClick=false;return;}
+      const tool=game.state().tool;
+      if(chosen===d.kind&&tool?.kind===d.kind&&(pendingLeave||tool.armed||tool.end!=null)){
+        pendingLeave=false;chosen=null;openPanel='connections';
+        game.clearTool();render(true);return;
+      }
       select(d.kind,mouseActivation(event));
       if(!parts[d.kind].ports.length&&openPanel==='connections'){openPanel='options';render(true);}
       revealOptions(d.kind);
@@ -212,6 +246,7 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
       game.chooseToolEnd(Number(d.end));
       hide();
     }
+    else if(d.machine)setVariant({[d.machine]:Number(d.value)});
     else if(d.rotate!==undefined)rotateChoice(Number(d.rotate));
     else if('mirror' in d)setVariant({mirrored:!variantFor(chosen).mirrored});
     else if(d.swatch)setVariant({color:d.swatch});
@@ -226,7 +261,11 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
   });
   root.addEventListener('change',event=>{
     const input=event.target;
-    if(input.matches('[data-custom-count],[data-repeat-count]')){
+    if(input.matches('[data-machine-input]')){
+      const field=input.dataset.machineInput;
+      const value=normalizeSetting(chosen,field,input.valueAsNumber);
+      input.value=value;setVariant({[field]:value});
+    }else if(input.matches('[data-custom-count],[data-repeat-count]')){
       setVariant({[input.matches('[data-repeat-count]')?'repeat':'count']:Math.min(Number(input.max),Math.max(1,Math.round(Number(input.value))||1))});
     }
   });
