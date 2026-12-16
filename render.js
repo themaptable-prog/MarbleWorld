@@ -446,7 +446,7 @@ export class Board {
       const {piece,visual,style,fading}=drawables[i];
       c.save();
       const alpha=fading?effects.above:style==='transparent'?.25:1;
-      c.globalAlpha=alpha*(visual.alpha??1);
+      c.globalAlpha=alpha*(visual.alpha??1)*(piece.id===effects.dragging ? .28 : 1);
       const color=pieceColor(world,piece);
       drawPiece(c,cam,visual,style==='dim'?hue(color,-.38):color,style==='hidden'?'solid':style);
       c.restore();

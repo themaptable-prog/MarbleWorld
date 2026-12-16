@@ -20,3 +20,12 @@ export function mountInterface(root) {
 - `notice(message)` displays user feedback from the controller.
 
 The included interface lives in `interface.js` and `interface.css`. The controller, renderer and simulation live in `game.js`, `render.js` and `world.js`. Browser saves and exported world files use the existing format.
+
+## Action webs
+
+In the game, open **View → Controls** and choose **Orbit** or **Reach fan**. Both support tapping an action and holding the anchor while sliding along a strand. A dotted branch opens another set of choices.
+
+- `build-controls.js` maps board gestures to piece and connection commands.
+- `marking-menu.js` renders and operates the shared action web, and `control-layouts.js` supplies its positioning layouts.
+- `toolbar-controls.js` attaches the same gesture to the surrounding toolbar menus.
+- An interface that draws on-world controls can optionally implement `sceneChanged(frame)` to receive projected anchors and ports after a board redraw.

@@ -1,5 +1,8 @@
 import {parts, colors, effects, names, sideNames, rotation} from './world.js';
 import {drawIcon} from './render.js';
+import {createBuildControls} from './build-controls.js';
+import {createToolbarControls} from './toolbar-controls.js';
+import {layouts} from './control-layouts.js';
 
 const icons={
   folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -28,6 +31,9 @@ const icons={
   parts:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>',
   tune:'<path d="M4 7h4m4 0h8M4 12h9m4 0h3M4 17h3m4 0h9"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="17" r="2"/>',
+  grip:'<path d="M12 3v18M3 12h18m-4-3 4 3-4 3M7 9l-4 3 4 3m2-8 3-4 3 4m-6 10 3 4 3-4"/>',
+  orbit:'<circle cx="12" cy="12" r="2.3"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/><circle cx="6" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
+  fork:'<path d="M5 19h3l8-8h4m-9 3 3-9h4m-4 6 6 6"/>',
   move:'<path d="M12 4v16m-4-12 4-4 4 4m-8 8 4 4 4-4"/>',
   check:'<path d="m5 12 4 4L19 6"/>'
 };
@@ -80,27 +86,8 @@ const markup=`
         <div class="board-top">
           <div id="runInfo" class="board-badge" aria-live="polite"></div>
           <div class="board-tools">
-            <div class="control-group">
-              <button id="viewHub" class="button hub" type="button" data-icon="isometric" aria-expanded="false" aria-controls="viewMenu">View</button>
-              <div id="viewMenu" class="action-menu" role="group" aria-label="View controls" hidden>
-                <button id="cameraLeft" class="button" data-icon="turnLeft">Turn left</button>
-                <button id="cameraRight" class="button" data-icon="turnRight">Turn right</button>
-                <button id="cameraMode" class="button" data-icon="top">Top-down</button>
-                <button id="frame" class="button" data-icon="frame">Fit build</button>
-                <button id="zoomIn" class="button" data-icon="plus">Zoom in</button>
-                <button id="zoomOut" class="button" data-icon="minus">Zoom out</button>
-              </div>
-            </div>
-            <div class="control-group">
-              <button id="layerNumber" title="Tap for layer controls or drag to change layers" class="button hub" type="button" data-icon="layers" aria-expanded="false" aria-controls="layerMenu">Layer <span id="level">0</span></button>
-              <div id="layerMenu" class="action-menu" role="group" aria-label="Layer controls" hidden>
-                <button id="layerUp" class="button" data-icon="up">Plane up</button>
-                <button id="layerDown" class="button" data-icon="down">Plane down</button>
-                <button id="fadeAbove" class="button" data-icon="layers" aria-pressed="false">Fade above</button>
-                <button id="goToLayer" class="button" data-icon="frame">Go to layer</button>
-                <button id="layers" class="button menu-wide" data-icon="tune">Visibility &amp; scenery</button>
-              </div>
-            </div>
+            <button id="viewHub" class="button hub" type="button" data-icon="isometric">View</button>
+            <button id="layerNumber" title="Tap for layer controls, hold and slide, or drag the layer height" class="button hub" type="button" data-icon="layers">Layer <span id="level">0</span></button>
           </div>
         </div>
         <div id="legend" class="legend" hidden>
@@ -108,7 +95,6 @@ const markup=`
         </div>
         <div class="board-bottom">
           <button id="openParts" class="button primary mobile-only" data-icon="parts">Parts</button>
-          <div id="selection" class="selection" hidden></div>
         </div>
         <div id="toast" class="toast" role="status" hidden></div>
       </section>
@@ -134,7 +120,7 @@ export function mountInterface(root){
   document.head.append(style);
   const $=id=>root.querySelector('#'+id);
   for(const control of root.querySelectorAll('[data-icon]'))control.insertAdjacentHTML('afterbegin',svg(control.dataset.icon));
-  let game, group='bricks', toastTimer;
+  let game, buildControls, toolbar, group='bricks', toastTimer;
   function toast(message){
     const popup=$('dialog').open?$('dialogNotice'):$('toast');
     $('toast').hidden=true;
@@ -316,7 +302,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Select or place','Click / tap'],['Preview and confirm placement on touch','Tap twice, or tap the check'],['Pan','Drag with Select · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected piece','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Select','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action web','Hold, slide along a strand, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected piece','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Select','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -331,131 +317,72 @@ export function mountInterface(root){
   }
 
   const canvas=$('board');
-  let opened=null, selectedKey='', catalogKey='', uiKey='';
-  function positionMenu(){
-    if(!opened)return;
-    const {hub,menu}=opened;
-    const scene=$('scene').getBoundingClientRect();
-    const anchor=hub.getBoundingClientRect();
-    const width=Math.min(304,scene.width-18);
-    // Menus are positioned from the hub's top-left corner.
-    const left=Math.max(scene.left+8,Math.min(anchor.left+(anchor.width-width)/2,scene.right-8-width));
-    const verticalSpace=menu.classList.contains('opens-up')?anchor.top-scene.top:scene.bottom-anchor.bottom;
-    menu.style.setProperty('--menu-space',Math.max(55,verticalSpace-17)+'px');
-    menu.style.setProperty('--menu-width',width+'px');
-    menu.style.setProperty('--menu-offset',left-anchor.left+'px');
-    menu.style.setProperty('--menu-origin',Math.max(14,Math.min(width-14,anchor.left+anchor.width/2-left))+'px');
+  let catalogKey='',uiKey='',layout='orbit';
+  try{
+    const preference=localStorage.getItem('marble-world.control-layout.1');
+    if(Object.hasOwn(layouts,preference))layout=preference;
+  }catch{}
+  const mode=()=>layout;
+  function selectLayout(next){
+    layout=next;
+    try{localStorage.setItem('marble-world.control-layout.1',next);}catch{}
+    toolbar.close();buildControls.refresh();
+    toast(layouts[next]+' controls');
   }
-  function closeMenu(restoreFocus=false){
-    if(!opened)return false;
-    const {hub,menu}=opened;
-    hub.setAttribute('aria-expanded','false');
-    menu.hidden=true;
-    opened=null;
-    if(restoreFocus&&hub.isConnected)hub.focus();
-    return true;
-  }
-  function toggleMenu(hub,menu,keyboard){
-    if(opened?.hub===hub){closeMenu();return;}
-    closeMenu();
-    opened={hub,menu};
-    hub.setAttribute('aria-expanded','true');menu.hidden=false;
-    positionMenu();
-    if(keyboard)menu.querySelector('button:not(:disabled)')?.focus();
-  }
-  function pulse(control){
-    control.classList.remove('action-pulse');
-    requestAnimationFrame(()=>control.classList.add('action-pulse'));
-  }
-  function createButton(label,icon,handler,classes=''){
-    const button=document.createElement('button');
-    button.type='button';button.className='button '+classes;
-    button.innerHTML=svg(icon)+'<span>'+escapeText(label)+'</span>';
-    if(handler)button.addEventListener('click',handler);
-    return button;
-  }
-  function bindDrag(control,onMove,onFinish){
-    let drag=null;
-    control.addEventListener('pointerdown',event=>{
-      drag={id:event.pointerId,start:event.clientY,steps:0,moved:false};
-      control.setPointerCapture(event.pointerId);
-    });
-    control.addEventListener('pointermove',event=>{
-      if(!drag||drag.id!==event.pointerId)return;
-      const steps=Math.max(-32,Math.min(32,Math.round((drag.start-event.clientY)/24)));
-      if(steps)drag.moved=true;
-      if(steps===drag.steps)return;
-      drag.steps=steps;onMove(steps);
-    });
-    const finish=event=>{
-      if(!drag||drag.id!==event.pointerId)return;
-      const last=drag;drag=null;
-      onFinish?.(last,event);
-    };
-    control.addEventListener('lostpointercapture',finish);
-    control.addEventListener('pointerup',finish);
-    control.addEventListener('pointercancel',finish);
-  }
-  function selection(model){
-    const {selected:piece,tool,canPlace,playing}=model;
-    const signature=playing?'playing':piece?'piece:'+piece.id+':'+piece.kind:tool?'tool:'+tool.kind:'empty';
-    const panel=$('selection');
-    if(signature!==selectedKey){
-      if(opened?.hub&&panel.contains(opened.hub))closeMenu();
-      selectedKey=signature;
-      panel.replaceChildren();panel.hidden=playing||!piece&&!tool;
-      if(panel.hidden)return;
-      const group=document.createElement('div');
-      group.className='control-group selection-group';
-      const hub=createButton(tool?'Placement':'Piece',tool?'parts':'isometric',null,'hub');
-      hub.title=parts[(tool??piece).kind].label;
-      const menu=document.createElement('div');
-      menu.id='pieceMenu';menu.className='action-menu opens-up';menu.hidden=true;
-      menu.setAttribute('role','group');menu.setAttribute('aria-label',tool?'Placement controls':'Piece controls');
-      hub.setAttribute('aria-controls',menu.id);hub.setAttribute('aria-expanded','false');
-      hub.addEventListener('click',event=>toggleMenu(hub,menu,event.detail===0));
-      const editButton=(label,icon,action,classes='')=>createButton(label,icon,event=>{
-        closeMenu(event.detail===0);action();
-        if(hub.isConnected)pulse(hub);
-      },classes);
-      menu.append(editButton('Rotate','turnRight',()=>game.rotatePart()));
-      if(tool){
-        menu.append(editButton('Cancel','close',game.selectHand));
-        panel.append(group,createButton('Place','check',game.place,'primary place-button'));
-      }else{
-        menu.append(
-          editButton('Raise','up',()=>game.movePart(1)),
-          editButton('Lower','down',()=>game.movePart(-1)),
-          editButton('Colour','paint',()=>showPaint(piece.kind,piece.id))
-        );
-        if(['fall','redirect','starter'].includes(parts[piece.kind].type)){
-          menu.append(editButton('Settings','tune',()=>showPartSettings(piece.id)));
-        }
-        menu.append(editButton('Delete','trash',()=>{
-          game.remove();
-          if(!hub.isConnected)$('hand').focus();
-        },'danger'));
-        const handle=createButton('Drag height','move',null,'drag-handle menu-wide');
-        handle.setAttribute('aria-label','Drag to move the piece through layers, or use Raise and Lower');
-        handle.tabIndex=-1;
-        bindDrag(handle,game.previewHeight,(last,event)=>{
-          closeMenu();
-          game.finishHeight(event.type==='pointerup'?last.steps:0);
-          if(last.moved&&hub.isConnected)pulse(hub);
-        });
-        menu.append(handle);panel.append(group);
-      }
-      group.append(hub,menu);
+  function toolbarActions(id){
+    const {view,playing,world}=game.state();
+    const action=(id,label,icon,run,details={})=>({id,label,icon,run,...details});
+    const openDialog=show=>()=>{toolbar.close();show();};
+    switch(id){
+      case 'viewHub':return [
+        action('left','Turn left','turnLeft',()=>game.turnCamera(-1),{effect:'rotate'}),
+        action('right','Turn right','turnRight',()=>game.turnCamera(1),{effect:'rotate'}),
+        action('angle',view.top?'Isometric':'Top-down',view.top?'isometric':'top',game.toggleTop),
+        {id:'zoom',label:'Zoom',icon:'plus',children:()=>[
+          action('in','Zoom in','plus',()=>game.zoom(1.25)),
+          action('out','Zoom out','minus',()=>game.zoom(.8)),
+          action('fit','Fit build','frame',game.fit)
+        ]},
+        {id:'controls',label:'Controls',icon:'orbit',children:()=>Object.entries(layouts).map(([key,label])=>
+          action(key,label,key==='orbit'?'orbit':'fork',()=>selectLayout(key),{pressed:key===layout}))}
+      ];
+      case 'layerNumber':return [
+        action('up','Plane up','up',()=>game.setLayer(game.state().view.layer+1),{effect:'height'}),
+        action('down','Plane down','down',()=>game.setLayer(game.state().view.layer-1),{effect:'height'}),
+        action('fade','Fade above','layers',game.fadeAbove,{pressed:view.above==='transparent'}),
+        action('goto','Go to layer','frame',openDialog(showLevel)),
+        action('details','Visibility','tune',openDialog(showLayers),{title:'Visibility and scenery'})
+      ];
+      case 'files':return [
+        action('save','Save','check',()=>{if(game.save())toast('World saved.');}),
+        action('export','Export','down',openDialog(exportWorld)),
+        ...(!playing?[action('import','Import','up',openDialog(()=>{$('importFile').value='';$('importFile').click();}))]:[]),
+        action('world','World details','folder',openDialog(showWorld))
+      ];
+      case 'marbles':return [
+        action('sets','Marble sets','tune',openDialog(showSets)),
+        ...(!playing?[
+          action('previous','Prior set','turnLeft',()=>changeActiveSet(-1)),
+          action('next','Next set','turnRight',()=>changeActiveSet(1)),
+          ...world.sets.slice(0,3).map(({name},index)=>action('set'+index,name,'marble',()=>{
+            game.changeSets('select',index);toast(name);
+          },{pressed:world.set===index}))
+        ]:[])
+      ];
+      default:return [];
     }
-    const placeButton=panel.querySelector('.place-button');
-    if(placeButton)placeButton.disabled=!canPlace;
+  }
+  function changeActiveSet(direction){
+    const {world}=game.state();
+    const index=(world.set+direction+world.sets.length)%world.sets.length;
+    game.changeSets('select',index);toast(world.sets[index].name);
   }
   function update(model){
-    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging}=model;
+    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount}=model;
     const catalogVersion=JSON.stringify(world.palette);
     if(catalogKey!==catalogVersion){catalogKey=catalogVersion;renderCatalog();}
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):title;
-    const nextKey=JSON.stringify([view.connections,view.layer,view.top,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length]);
+    const nextKey=JSON.stringify([view.connections,view.layer,view.top,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -463,57 +390,38 @@ export function mountInterface(root){
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
     canvas.classList.toggle('placing',!!tool&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
-    $('cameraMode').innerHTML=svg(view.top?'isometric':'top')+(view.top?'Isometric':'Top-down');
-    $('fadeAbove').setAttribute('aria-pressed',view.above==='transparent');
     const playLabel=playing?'Pause':complete?'Run again':run?'Resume':'Run marbles';
     $('play').innerHTML=svg(playing?'pause':'play')+'<span class="compact-label">'+playLabel+'</span>';
     $('play').setAttribute('aria-label',playLabel);
     $('pieceCount').textContent=world.pieces.length+(world.pieces.length===1?' piece':' pieces');
-    $('status').textContent=playing?'Pause to edit':tool
-      ?(anchored?'Connection snapped · Rotate to change orientation':'Tap a cell, brick top or connection')
-      :selected?parts[selected.kind].label+' selected':'Drag to pan · Scroll or pinch to zoom';
+    $('status').textContent=playing?'Pause to edit'
+      :snapSource?(snapCount?'Tap a green target to snap ('+snapCount+')':'No compatible targets · Tap the end again to cancel')
+      :tool?(anchored?'Connection aligned · Tap the preview to place':'Tap a cell, brick top or connection')
+      :selected?parts[selected.kind].label+' · Drag to move · Hold and slide for actions'
+      :'Tap a piece for actions · Drag empty space to pan';
     if($('runInfo').textContent!==label)$('runInfo').textContent=label;
-    updateCatalogControls();selection(model);
+    updateCatalogControls();toolbar?.refresh();
   }
   function connect(controller){
     game=controller;
     const bind=(id,action)=>{$(id).addEventListener('click',action);};
+    toolbar=createToolbarControls(root,{icon:svg,mode});
+    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,notice:toast});
+    let layerStart=0;
+    for(const id of ['viewHub','layerNumber','files','marbles']){
+      toolbar.bind($(id),()=>toolbarActions(id),id==='layerNumber'?{
+        start:()=>{layerStart=game.state().view.layer;},
+        move:dy=>game.setLayer(layerStart-Math.round(dy/24))
+      }:null);
+    }
     bind('undo',game.undo);bind('redo',game.redo);bind('hand',game.selectHand);
-    bind('play',()=>{closeMenu();game.runAction();});bind('resetRun',game.resetRun);
+    bind('play',()=>{toolbar.close();game.runAction();});bind('resetRun',game.resetRun);
     bind('connections',()=>game.setViewOption('connections',!game.state().view.connections));
-    bind('viewHub',event=>toggleMenu($('viewHub'),$('viewMenu'),event.detail===0));
-    bind('cameraLeft',()=>game.turnCamera(-1));bind('cameraRight',()=>game.turnCamera(1));bind('cameraMode',game.toggleTop);
-    bind('zoomIn',()=>game.zoom(1.25));bind('zoomOut',()=>game.zoom(.8));bind('frame',game.fit);
-    bind('layerUp',()=>{game.setLayer(game.state().view.layer+1);pulse($('layerNumber'));});
-    bind('layerDown',()=>{game.setLayer(game.state().view.layer-1);pulse($('layerNumber'));});
-    bind('fadeAbove',game.fadeAbove);
-    bind('goToLayer',()=>{closeMenu();showLevel();});bind('layers',()=>{closeMenu();showLayers();});
-    bind('help',showHelp);bind('paint',()=>showPaint());bind('files',showWorld);
-    bind('marbles',showSets);bind('fullscreen',fullscreen);
+    bind('help',showHelp);bind('paint',()=>showPaint());bind('fullscreen',fullscreen);
     bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds and a galaxy marble">'));
-    bind('openParts',()=>{closeMenu();$('library').classList.toggle('shown');});
+    bind('openParts',()=>{toolbar.close();$('library').classList.toggle('shown');});
     bind('closeParts',()=>$('library').classList.remove('shown'));
     for(const button of root.querySelectorAll('.tab'))button.onclick=()=>{group=button.dataset.group;renderCatalog();};
-    const layer=$('layerNumber');
-    let suppressLevelClick=false,dragLayer;
-    layer.addEventListener('pointerdown',()=>{dragLayer=game.state().view.layer;suppressLevelClick=false;});
-    bindDrag(layer,steps=>game.setLayer(dragLayer+steps),last=>{suppressLevelClick=last.moved;});
-    bind('layerNumber',event=>{
-      if(!suppressLevelClick||event.detail===0)toggleMenu(layer,$('layerMenu'),event.detail===0);
-      suppressLevelClick=false;
-    });
-    root.addEventListener('pointerdown',event=>{
-      if(opened&&!opened.hub.contains(event.target)&&!opened.menu.contains(event.target))closeMenu();
-    });
-    canvas.addEventListener('pointerdown',event=>{
-      if(event.button>2)return;
-      canvas.setPointerCapture(event.pointerId);game.pointerDown(event);
-    });
-    canvas.addEventListener('pointermove',game.pointerMove);
-    canvas.addEventListener('pointerup',game.endPointer);
-    canvas.addEventListener('pointercancel',game.endPointer);
-    canvas.addEventListener('wheel',event=>{event.preventDefault();game.wheel(event);},{passive:false});
-    canvas.addEventListener('contextmenu',event=>event.preventDefault());
     window.addEventListener('keydown',event=>{
       if(dialog.open||['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))return;
       const name=event.key.toLowerCase();
@@ -523,7 +431,7 @@ export function mountInterface(root){
       if((event.ctrlKey||event.metaKey)&&name==='y'){event.preventDefault();game.redo();return;}
       if(event.ctrlKey||event.metaKey||event.altKey)return;
       if(name===' '&&event.target?.tagName!=='BUTTON'){event.preventDefault();game.setSpaceHeld(true);}
-      if(name==='escape'){if(!closeMenu(true))game.selectHand();}
+      if(name==='escape'){if(!toolbar.close(true)&&!game.cancelConnection())game.selectHand();}
       if(name==='delete'||name==='backspace'){event.preventDefault();game.remove();}
       if(name==='r')game.rotatePart(event.shiftKey?-1:1);
       if(name==='q')game.turnCamera(-1);
@@ -539,8 +447,16 @@ export function mountInterface(root){
     window.addEventListener('keyup',event=>{if(event.key===' ')game.setSpaceHeld(false);});
     window.addEventListener('blur',()=>game.setSpaceHeld(false));
     window.addEventListener('pagehide',game.storeWorld);
-    const resize=new ResizeObserver(()=>{game.resize();positionMenu();});
+    const resize=new ResizeObserver(()=>{game.resize();toolbar.refresh();});
     resize.observe($('scene'));
   }
-  return {canvas,ready,connect,update,notice:toast};
+  function sceneChanged(frame){
+    buildControls?.render(frame);
+    if(!frame.source)return;
+    const total=game.state().snapCount;
+    if(!total)return;
+    const message=frame.targets.length?'Tap a green target to snap ('+frame.targets.length+' in view)':'No targets in view · Pan or reveal another layer';
+    if($('status').textContent!==message)$('status').textContent=message;
+  }
+  return {canvas,ready,connect,update,notice:toast,sceneChanged};
 }
