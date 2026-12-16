@@ -8,7 +8,7 @@ const sideLabel=(kind,index,orientation)=>parts[kind].brick
   ? sideNames[rotation(parts[kind].ports[index].heading+orientation)]
   : 'End '+(index+1);
 
-export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,notice}){
+export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,notice,reserved=()=>[]}){
   const overlay=document.createElement('div');
   overlay.className='build-controls';
   scene.append(overlay);
@@ -22,9 +22,13 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
   const grip=document.createElement('button');
   grip.className='piece-grip';grip.type='button';grip.hidden=true;
   overlay.append(grip);
+  const ignore=document.createElement('button');
+  ignore.type='button';ignore.className='button ignore-end';ignore.hidden=true;
+  ignore.addEventListener('click',()=>game.toggleIgnoredEnd());
+  overlay.append(ignore);
   const endpointNodes=new Map();
   const forwarded=new Set();
-  let frame,session=null,cluster=null,gripKey='',dragHeight=0;
+  let frame,session=null,cluster=null,gripKey='',dragHeight=0,obstacles=[];
   const position=(node,point)=>{
     node.style.left=point[0]+'px';node.style.top=point[1]+'px';
   };
@@ -95,18 +99,20 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     return list;
   }
 
-  function spread(point,occupied){
+  function spread(point,occupied,widthOfButton=46){
     const {width,height}=frame;
-    const centre=[clamp(point[0],26,width-26),clamp(point[1],26,height-26)];
+    const inset=widthOfButton/2+5;
+    const centre=[clamp(point[0],inset,width-inset),clamp(point[1],26,height-26)];
     const candidates=[centre];
     for(const radius of [30,52,73]){
       for(let i=0;i<8;i++){
         const angle=Math.PI*i/4;
         const candidate=[centre[0]+Math.cos(angle)*radius,centre[1]+Math.sin(angle)*radius];
-        if(candidate[0]>=25&&candidate[1]>=25&&candidate[0]<=width-25&&candidate[1]<=height-25)candidates.push(candidate);
+        if(candidate[0]>=inset&&candidate[1]>=25&&candidate[0]<=width-inset&&candidate[1]<=height-25)candidates.push(candidate);
       }
     }
-    return candidates.find(candidate=>occupied.every(other=>near(candidate,other)>49))??centre;
+    return candidates.find(([x,y])=>occupied.every(other=>near([x,y],other)>Math.max(49,inset+23))&&
+      obstacles.every(box=>x+inset<box.left||x-inset>box.right||y+23<box.top||y-23>box.bottom))??centre;
   }
 
   function drawPorts(){
@@ -163,7 +169,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
       button.setAttribute('aria-label',label);button.title=label;
       if(button.dataset.state!==state||button.dataset.count!==String(group.length)){
         button.dataset.state=state;button.dataset.count=group.length;
-        button.innerHTML=multiple?String(group.length)+'<span class="web-dots" aria-hidden="true">•••</span>':icon(state==='joined'?'check':state==='blocked'?'close':'connections');
+        button.innerHTML=multiple?String(group.length)+'<span class="web-dots" aria-hidden="true">•••</span>':icon(state==='joined'?'check':state==='blocked'?'close':state==='ignored'?'eyeOff':'connections');
       }
       position(button,point);position(line,item.point);
       line.style.width=near(item.point,point)+'px';
@@ -178,8 +184,21 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
   }
 
   function render(next){
-    frame=next;
+    frame=next;obstacles=reserved();
     const positions=drawPorts();
+    const end=frame.source;
+    const canIgnore=end?.state==='open'||end?.state==='blocked'||end?.state==='ignored';
+    const currentEnd=frame.ports.find(port=>port.id===end?.id&&port.index===end?.index);
+    ignore.hidden=!canIgnore||!currentEnd;
+    if(!ignore.hidden){
+      const label=end.state==='ignored'?'Restore end':'Ignore end';
+      if(ignore.dataset.label!==label){
+        ignore.dataset.label=label;
+        ignore.innerHTML=icon(end.state==='ignored'?'eye':'eyeOff')+'<span>'+label+'</span>';
+      }
+      const point=spread([currentEnd.point[0],currentEnd.point[1]-57],positions,116);
+      position(ignore,point);
+    }
     if(!frame.onScreen||frame.source){
       grip.hidden=true;web.close();return;
     }
@@ -193,7 +212,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     grip.setAttribute('aria-label',tool?'Place the preview':'Move '+parts[selected.kind].label+'. Drag to move or hold and slide for actions.');
     position(grip,anchor);
     overlay.classList.toggle('object-moving',frame.dragging);
-    web.open({id,anchor,actions,bounds:{top:88,bottom:48},avoid:positions.filter(point=>near(point,anchor)>1)});
+    web.open({id,anchor,actions,bounds:{top:88,bottom:69,obstacles},avoid:positions.filter(point=>near(point,anchor)>1)});
   }
 
   function forward(event){

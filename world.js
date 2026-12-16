@@ -98,7 +98,7 @@ export const portFor = (piece,index)=>{
   return {piece,index,at:worldPoint(piece,port.v),heading:rotation(port.heading+piece.r),active:active(piece,index)};
 };
 export const portsFor = piece=>parts[piece.kind].ports.map((_,i)=>portFor(piece,i));
-export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,exits:15,ccw:false,count:16});
+export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16});
 export const pieceColor=(world,piece)=>piece.color || world.palette[piece.kind] || parts[piece.kind].color;
 export function indexes(pieces) {
   const cells=new Map(), ports=new Map(), columns=new Map();
@@ -129,6 +129,10 @@ export function portState(port,index) {
   const [x,y,z]=port.at;
   const adjacent=index.cells.get(key(x+dx,y+dy,z-1));
   return adjacent&&adjacent.id!==port.piece.id?'blocked':'open';
+}
+export function portDisplayState(port,index){
+  const state=portState(port,index);
+  return (state==='open'||state==='blocked')&&(port.piece.ignoredPorts&(1<<port.index))?'ignored':state;
 }
 export function blocked(piece,index,exclude=new Set()){
   return cellsFor(piece).some(cell=>index.cells.has(key(...cell))&&!exclude.has(index.cells.get(key(...cell)).id));
@@ -186,6 +190,7 @@ export function parseWorld(value) {
     const piece=makePiece(id,data.kind,data.x,data.y,data.z,rotation(Number.isInteger(data.r)?data.r:0));
     if(isPaint(data.color))piece.color=data.color;
     if(Number.isInteger(data.mask))piece.mask=data.mask&15;
+    if(Number.isInteger(data.ignoredPorts))piece.ignoredPorts=data.ignoredPorts&((1<<parts[piece.kind].ports.length)-1);
     if(Number.isInteger(data.exits))piece.exits=data.exits&15;
     if(data.ccw===true)piece.ccw=true;
     if(Number.isInteger(data.count))piece.count=clamp(data.count,1,120);

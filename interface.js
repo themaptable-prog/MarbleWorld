@@ -1,10 +1,13 @@
 import {parts, colors, effects, names, sideNames, rotation} from './world.js';
 import {drawIcon} from './render.js';
 import {createBuildControls} from './build-controls.js';
-import {createToolbarControls} from './toolbar-controls.js';
+import {bindDragHandle} from './marking-menu.js';
 import {layouts} from './control-layouts.js';
 
 const icons={
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  eyeOff:'<path d="m3 3 18 18M10.5 10.5a2.1 2.1 0 0 0 3 3M6.3 6.3C4.3 7.6 3 9.5 2 12c2 4.3 5.5 6.5 10 6.5 1.7 0 3.2-.3 4.5-1M10 5.7c.7-.1 1.3-.2 2-.2 4.5 0 8 2.2 10 6.5-.5 1-1 1.9-1.8 2.7"/>',
+  eye:'<path d="M2 12c2-4.3 5.5-6.5 10-6.5s8 2.2 10 6.5c-2 4.3-5.5 6.5-10 6.5S4 16.3 2 12Z"/><circle cx="12" cy="12" r="2.6"/>',
   folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   marble:'<circle cx="12" cy="12" r="8"/><path d="M4 14c4 3 7 2 9-2s4-5 7-3M9 7l1-.5"/>',
   fullscreen:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>',
@@ -32,8 +35,6 @@ const icons={
   trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>',
   tune:'<path d="M4 7h4m4 0h8M4 12h9m4 0h3M4 17h3m4 0h9"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="17" r="2"/>',
   grip:'<path d="M12 3v18M3 12h18m-4-3 4 3-4 3M7 9l-4 3 4 3m2-8 3-4 3 4m-6 10 3 4 3-4"/>',
-  orbit:'<circle cx="12" cy="12" r="2.3"/><path d="M6 12a6 6 0 0 1 6-6m6 6a6 6 0 0 1-6 6"/><circle cx="6" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
-  fork:'<path d="M5 19h3l8-8h4m-9 3 3-9h4m-4 6 6 6"/>',
   move:'<path d="M12 4v16m-4-12 4-4 4 4m-8 8 4 4 4-4"/>',
   check:'<path d="m5 12 4 4L19 6"/>'
 };
@@ -41,31 +42,26 @@ const svg=(name)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" strok
 const escapeText=text=>String(text).replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
 const markup=`
   <header class="app-header">
-    <button class="brand" id="about" title="Marble World cover art">
-      <span class="brand-marble" aria-hidden="true"></span>
-      <span>Marble <b>World</b></span>
-    </button>
-    <div class="header-actions">
-      <button id="files" aria-label="World" class="button" data-icon="folder"><span class="compact-label">World</span></button>
-      <button id="marbles" aria-label="Marbles" class="button" data-icon="marble"><span class="compact-label">Marbles</span></button>
-      <button id="fullscreen" class="button icon-button" data-icon="fullscreen" title="Fullscreen" aria-label="Fullscreen"></button>
+    <div class="header-brand">
+      <button id="mainMenu" class="button icon-button" type="button" data-icon="menu" aria-label="Main menu" aria-expanded="false" aria-controls="mainMenuPanel"></button>
+      <button class="brand" id="about" title="Marble World cover art">
+        <span class="brand-marble" aria-hidden="true"></span>
+        <span class="brand-name">Marble <b>World</b></span>
+      </button>
+      <nav id="mainMenuPanel" class="main-menu-panel" aria-label="Main menu" hidden>
+        <button id="files" class="button" data-icon="folder">World</button>
+        <button id="marbles" class="button" data-icon="marble">Marbles</button>
+        <button id="fullscreen" class="button" data-icon="fullscreen">Fullscreen</button>
+      </nav>
+    </div>
+    <div class="header-actions" role="group" aria-label="Editing controls">
+      <button id="hand" aria-label="Select" class="button tool active" data-icon="pointer" title="Select or pan (Esc)"><span class="compact-label">Select</span></button>
+      <button id="undo" class="button tool icon-button" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+      <button id="redo" class="button tool icon-button" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+      <button id="connections" aria-label="Connections" class="button tool" data-icon="connections" aria-pressed="false"><span class="compact-label">Connections</span></button>
     </div>
   </header>
   <main class="workspace">
-    <div class="command-bar">
-      <div class="commands">
-        <button id="hand" aria-label="Select" class="button tool active" data-icon="pointer" title="Select or pan (Esc)"><span class="compact-label">Select</span></button>
-        <span class="divider"></span>
-        <button id="undo" class="button tool icon-button" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-        <button id="redo" class="button tool icon-button" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
-        <span class="divider"></span>
-        <button id="connections" aria-label="Connections" class="button tool" data-icon="connections" aria-pressed="false"><span class="compact-label">Connections</span></button>
-      </div>
-      <div class="commands run-commands">
-        <button id="resetRun" class="button tool icon-button" data-icon="reset" title="Reset run" aria-label="Reset run"></button>
-        <button id="play" class="button primary" data-icon="play">Run marbles</button>
-      </div>
-    </div>
     <div class="editor">
       <aside class="library" id="library" aria-label="Part picker">
         <div class="library-heading">
@@ -86,15 +82,48 @@ const markup=`
         <div class="board-top">
           <div id="runInfo" class="board-badge" aria-live="polite"></div>
           <div class="board-tools">
-            <button id="viewHub" class="button hub" type="button" data-icon="isometric">View</button>
-            <button id="layerNumber" title="Tap for layer controls, hold and slide, or drag the layer height" class="button hub" type="button" data-icon="layers">Layer <span id="level">0</span></button>
+            <div class="panel-toggles">
+              <button id="viewHub" class="button hub" type="button" data-icon="isometric" aria-expanded="false" aria-controls="viewPanel">View</button>
+              <button id="layerNumber" title="Toggle Layers or drag to change the layer" class="button hub" type="button" data-icon="layers" aria-expanded="false" aria-controls="layersPanel">Layers <span id="level">0</span></button>
+            </div>
+            <div class="persistent-panels">
+              <section id="viewPanel" class="persistent-panel" aria-label="View controls" hidden>
+                <div class="panel-pair">
+                  <button id="viewLeft" class="button" data-icon="turnLeft" aria-label="Turn view left" title="Turn view left (Q)"></button>
+                  <button id="viewRight" class="button" data-icon="turnRight" aria-label="Turn view right" title="Turn view right (E)"></button>
+                </div>
+                <div class="panel-pair">
+                  <button id="zoomIn" class="button" data-icon="plus" aria-label="Zoom in"></button>
+                  <button id="zoomOut" class="button" data-icon="minus" aria-label="Zoom out"></button>
+                </div>
+                <button id="cameraMode" class="button" data-icon="top">Top-down</button>
+                <button id="fitBuild" class="button" data-icon="frame">Fit build</button>
+                <label class="panel-check"><input type="checkbox" id="showIgnored"> Show ignored ends</label>
+                <label class="panel-select">Action layout<select id="actionLayout"></select></label>
+              </section>
+              <section id="layersPanel" class="persistent-panel" aria-label="Layer controls" hidden>
+                <div class="panel-pair">
+                  <button id="layerUp" class="button" data-icon="up" aria-label="Plane up" title="Plane up (Page Up)"></button>
+                  <button id="layerDown" class="button" data-icon="down" aria-label="Plane down" title="Plane down (Page Down)"></button>
+                </div>
+                <button id="fadeAbove" class="button" data-icon="layers" aria-pressed="false">Fade above</button>
+                <button id="layerGo" class="button" data-icon="frame">Go to layer</button>
+                <button id="layerDetails" class="button" data-icon="tune">Visibility</button>
+              </section>
+            </div>
           </div>
         </div>
         <div id="legend" class="legend" hidden>
-          <span><i class="joined">✓</i> Joined</span><span><i class="open">○</i> Open</span><span><i class="blocked">×</i> Blocked</span>
+          <span><i class="joined">•</i> Joined</span><span><i class="open">○</i> Open</span><span><i class="blocked">×</i> Blocked</span><span id="ignoredLegend" hidden><i class="ignored">−</i> Ignored</span>
         </div>
         <div class="board-bottom">
-          <button id="openParts" class="button primary mobile-only" data-icon="parts">Parts</button>
+          <button id="openParts" class="button primary mobile-only" data-icon="parts" aria-label="Parts"><span class="parts-label">Parts</span></button>
+          <div class="board-dock" role="group" aria-label="Camera and run controls">
+            <button id="cameraLeft" class="button dock-arrow" data-icon="turnLeft" aria-label="Rotate camera left" title="Rotate camera left (Q)"></button>
+            <button id="resetRun" class="button icon-button" data-icon="reset" title="Reset run" aria-label="Reset run"></button>
+            <button id="play" class="button primary" data-icon="play">Run</button>
+            <button id="cameraRight" class="button dock-arrow" data-icon="turnRight" aria-label="Rotate camera right" title="Rotate camera right (E)"></button>
+          </div>
         </div>
         <div id="toast" class="toast" role="status" hidden></div>
       </section>
@@ -120,7 +149,7 @@ export function mountInterface(root){
   document.head.append(style);
   const $=id=>root.querySelector('#'+id);
   for(const control of root.querySelectorAll('[data-icon]'))control.insertAdjacentHTML('afterbegin',svg(control.dataset.icon));
-  let game, buildControls, toolbar, group='bricks', toastTimer;
+  let game, buildControls, group='bricks', toastTimer;
   function toast(message){
     const popup=$('dialog').open?$('dialogNotice'):$('toast');
     $('toast').hidden=true;
@@ -302,7 +331,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Open piece actions','Tap a brick or path'],['Use the action web','Hold, slide along a strand, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected piece','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Select','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action web','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected piece','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Select','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -317,72 +346,45 @@ export function mountInterface(root){
   }
 
   const canvas=$('board');
-  let catalogKey='',uiKey='',layout='orbit';
+  const panels=[
+    {button:$('viewHub'),panel:$('viewPanel'),key:'view'},
+    {button:$('layerNumber'),panel:$('layersPanel'),key:'layers'}
+  ];
+  const panelKey='marble-world.open-panels.1';
+  let catalogKey='',uiKey='',layout='orbit',panelState={};
   try{
     const preference=localStorage.getItem('marble-world.control-layout.1');
     if(Object.hasOwn(layouts,preference))layout=preference;
+    const saved=JSON.parse(localStorage.getItem(panelKey));
+    if(saved&&typeof saved==='object')panelState=saved;
   }catch{}
   const mode=()=>layout;
-  function selectLayout(next){
-    layout=next;
-    try{localStorage.setItem('marble-world.control-layout.1',next);}catch{}
-    toolbar.close();buildControls.refresh();
-    toast(layouts[next]+' controls');
+  $('actionLayout').innerHTML=optionList(Object.entries(layouts),layout);
+  function setPanel(entry,open){
+    entry.button.setAttribute('aria-expanded',open);
+    entry.panel.hidden=!open;
   }
-  function toolbarActions(id){
-    const {view,playing,world}=game.state();
-    const action=(id,label,icon,run,details={})=>({id,label,icon,run,...details});
-    const openDialog=show=>()=>{toolbar.close();show();};
-    switch(id){
-      case 'viewHub':return [
-        action('left','Turn left','turnLeft',()=>game.turnCamera(-1),{effect:'rotate'}),
-        action('right','Turn right','turnRight',()=>game.turnCamera(1),{effect:'rotate'}),
-        action('angle',view.top?'Isometric':'Top-down',view.top?'isometric':'top',game.toggleTop),
-        {id:'zoom',label:'Zoom',icon:'plus',children:()=>[
-          action('in','Zoom in','plus',()=>game.zoom(1.25)),
-          action('out','Zoom out','minus',()=>game.zoom(.8)),
-          action('fit','Fit build','frame',game.fit)
-        ]},
-        {id:'controls',label:'Controls',icon:'orbit',children:()=>Object.entries(layouts).map(([key,label])=>
-          action(key,label,key==='orbit'?'orbit':'fork',()=>selectLayout(key),{pressed:key===layout}))}
-      ];
-      case 'layerNumber':return [
-        action('up','Plane up','up',()=>game.setLayer(game.state().view.layer+1),{effect:'height'}),
-        action('down','Plane down','down',()=>game.setLayer(game.state().view.layer-1),{effect:'height'}),
-        action('fade','Fade above','layers',game.fadeAbove,{pressed:view.above==='transparent'}),
-        action('goto','Go to layer','frame',openDialog(showLevel)),
-        action('details','Visibility','tune',openDialog(showLayers),{title:'Visibility and scenery'})
-      ];
-      case 'files':return [
-        action('save','Save','check',()=>{if(game.save())toast('World saved.');}),
-        action('export','Export','down',openDialog(exportWorld)),
-        ...(!playing?[action('import','Import','up',openDialog(()=>{$('importFile').value='';$('importFile').click();}))]:[]),
-        action('world','World details','folder',openDialog(showWorld))
-      ];
-      case 'marbles':return [
-        action('sets','Marble sets','tune',openDialog(showSets)),
-        ...(!playing?[
-          action('previous','Prior set','turnLeft',()=>changeActiveSet(-1)),
-          action('next','Next set','turnRight',()=>changeActiveSet(1)),
-          ...world.sets.slice(0,3).map(({name},index)=>action('set'+index,name,'marble',()=>{
-            game.changeSets('select',index);toast(name);
-          },{pressed:world.set===index}))
-        ]:[])
-      ];
-      default:return [];
-    }
+  for(const entry of panels)setPanel(entry,panelState[entry.key]===true);
+  function togglePanel(entry){
+    const open=entry.panel.hidden;
+    setPanel(entry,open);
+    panelState[entry.key]=open;
+    try{localStorage.setItem(panelKey,JSON.stringify(panelState));}catch{}
+    game.resize();
   }
-  function changeActiveSet(direction){
-    const {world}=game.state();
-    const index=(world.set+direction+world.sets.length)%world.sets.length;
-    game.changeSets('select',index);toast(world.sets[index].name);
+  function menu(open,restoreFocus=false){
+    const wasOpen=!$('mainMenuPanel').hidden;
+    $('mainMenuPanel').hidden=!open;
+    $('mainMenu').setAttribute('aria-expanded',open);
+    if(restoreFocus&&wasOpen)$('mainMenu').focus();
+    return wasOpen;
   }
   function update(model){
     const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount}=model;
     const catalogVersion=JSON.stringify(world.palette);
     if(catalogKey!==catalogVersion){catalogKey=catalogVersion;renderCatalog();}
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):title;
-    const nextKey=JSON.stringify([view.connections,view.layer,view.top,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set]);
+    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -390,8 +392,12 @@ export function mountInterface(root){
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
     canvas.classList.toggle('placing',!!tool&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
+    $('showIgnored').checked=view.showIgnored;
+    $('ignoredLegend').hidden=!view.showIgnored;
+    $('fadeAbove').setAttribute('aria-pressed',view.above==='transparent');
+    $('cameraMode').innerHTML=svg(view.top?'isometric':'top')+(view.top?'Isometric':'Top-down');
     const playLabel=playing?'Pause':complete?'Run again':run?'Resume':'Run marbles';
-    $('play').innerHTML=svg(playing?'pause':'play')+'<span class="compact-label">'+playLabel+'</span>';
+    $('play').innerHTML=svg(playing?'pause':'play')+'<span>'+(playLabel==='Run marbles'?'Run':playLabel)+'</span>';
     $('play').setAttribute('aria-label',playLabel);
     $('pieceCount').textContent=world.pieces.length+(world.pieces.length===1?' piece':' pieces');
     $('status').textContent=playing?'Pause to edit'
@@ -400,26 +406,55 @@ export function mountInterface(root){
       :selected?parts[selected.kind].label+' · Drag to move · Hold and slide for actions'
       :'Tap a piece for actions · Drag empty space to pan';
     if($('runInfo').textContent!==label)$('runInfo').textContent=label;
-    updateCatalogControls();toolbar?.refresh();
+    updateCatalogControls();
   }
   function connect(controller){
     game=controller;
     const bind=(id,action)=>{$(id).addEventListener('click',action);};
-    toolbar=createToolbarControls(root,{icon:svg,mode});
-    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,notice:toast});
-    let layerStart=0;
-    for(const id of ['viewHub','layerNumber','files','marbles']){
-      toolbar.bind($(id),()=>toolbarActions(id),id==='layerNumber'?{
-        start:()=>{layerStart=game.state().view.layer;},
-        move:dy=>game.setLayer(layerStart-Math.round(dy/24))
-      }:null);
+    const reserved=()=>{
+      const box=canvas.getBoundingClientRect();
+      return panels.filter(entry=>!entry.panel.hidden).map(entry=>{
+        const panel=entry.panel.getBoundingClientRect();
+        return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
+      });
+    };
+    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,notice:toast,reserved});
+    bind('mainMenu',event=>{
+      const open=$('mainMenuPanel').hidden;
+      menu(open);
+      if(open&&event.detail===0)$('files').focus();
+    });
+    for(const [id,open] of [['files',showWorld],['marbles',showSets],['fullscreen',fullscreen]]){
+      bind(id,()=>{menu(false);open();});
     }
+    root.addEventListener('pointerdown',event=>{
+      if(!$('mainMenuPanel').hidden&&!$('mainMenuPanel').contains(event.target)&&!$('mainMenu').contains(event.target))menu(false);
+    });
+    for(const entry of panels)entry.button.addEventListener('click',()=>togglePanel(entry));
+    let layerStart=0;
+    bindDragHandle($('layerNumber'),{
+      start:()=>{layerStart=game.state().view.layer;},
+      move:(_x,_y,_dx,dy)=>game.setLayer(layerStart-Math.round(dy/24))
+    });
+    for(const id of ['cameraLeft','viewLeft'])bind(id,()=>game.turnCamera(-1));
+    for(const id of ['cameraRight','viewRight'])bind(id,()=>game.turnCamera(1));
+    bind('cameraMode',game.toggleTop);bind('fitBuild',game.fit);
+    bind('zoomIn',()=>game.zoom(1.25));bind('zoomOut',()=>game.zoom(.8));
+    bind('layerUp',()=>game.setLayer(game.state().view.layer+1));
+    bind('layerDown',()=>game.setLayer(game.state().view.layer-1));
+    bind('fadeAbove',game.fadeAbove);bind('layerGo',showLevel);bind('layerDetails',showLayers);
+    $('showIgnored').addEventListener('change',event=>game.setViewOption('showIgnored',event.target.checked));
+    $('actionLayout').addEventListener('change',event=>{
+      layout=event.target.value;
+      try{localStorage.setItem('marble-world.control-layout.1',layout);}catch{}
+      buildControls.refresh();
+    });
     bind('undo',game.undo);bind('redo',game.redo);bind('hand',game.selectHand);
-    bind('play',()=>{toolbar.close();game.runAction();});bind('resetRun',game.resetRun);
+    bind('play',game.runAction);bind('resetRun',game.resetRun);
     bind('connections',()=>game.setViewOption('connections',!game.state().view.connections));
-    bind('help',showHelp);bind('paint',()=>showPaint());bind('fullscreen',fullscreen);
+    bind('help',showHelp);bind('paint',()=>showPaint());
     bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds and a galaxy marble">'));
-    bind('openParts',()=>{toolbar.close();$('library').classList.toggle('shown');});
+    bind('openParts',()=>$('library').classList.toggle('shown'));
     bind('closeParts',()=>$('library').classList.remove('shown'));
     for(const button of root.querySelectorAll('.tab'))button.onclick=()=>{group=button.dataset.group;renderCatalog();};
     window.addEventListener('keydown',event=>{
@@ -431,7 +466,7 @@ export function mountInterface(root){
       if((event.ctrlKey||event.metaKey)&&name==='y'){event.preventDefault();game.redo();return;}
       if(event.ctrlKey||event.metaKey||event.altKey)return;
       if(name===' '&&event.target?.tagName!=='BUTTON'){event.preventDefault();game.setSpaceHeld(true);}
-      if(name==='escape'){if(!toolbar.close(true)&&!game.cancelConnection())game.selectHand();}
+      if(name==='escape'){if(!menu(false,true)&&!game.cancelConnection())game.selectHand();}
       if(name==='delete'||name==='backspace'){event.preventDefault();game.remove();}
       if(name==='r')game.rotatePart(event.shiftKey?-1:1);
       if(name==='q')game.turnCamera(-1);
@@ -447,7 +482,7 @@ export function mountInterface(root){
     window.addEventListener('keyup',event=>{if(event.key===' ')game.setSpaceHeld(false);});
     window.addEventListener('blur',()=>game.setSpaceHeld(false));
     window.addEventListener('pagehide',game.storeWorld);
-    const resize=new ResizeObserver(()=>{game.resize();toolbar.refresh();});
+    const resize=new ResizeObserver(game.resize);
     resize.observe($('scene'));
   }
   function sceneChanged(frame){

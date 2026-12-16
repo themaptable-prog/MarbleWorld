@@ -1,4 +1,4 @@
-import {parts, colors, effects, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run} from './world.js';
+import {parts, colors, effects, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run} from './world.js';
 import {Board, camera} from './render.js';
 
 export function createGame(canvas, {update, notice, sceneChanged}, storage){
@@ -17,11 +17,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   let map=indexes(world.pieces), title=typeof cached?.title==='string'?cached.title:'Cloud Run';
   let saves=loadStorage(libraryKey,[]);
   if(!Array.isArray(saves))saves=[];
-  const view={layer:0,showPlane:true,top:false,rotation:0,above:'solid',below:'outline',connections:false,scale:58,panX:0,panY:0,placing:false};
+  const view={layer:0,showPlane:true,top:false,rotation:0,above:'solid',below:'outline',connections:false,showIgnored:false,scale:58,panX:0,panY:0,placing:false};
   const preferences=cached?.view;
   if(preferences){
     if(Number.isInteger(preferences.layer))view.layer=clamp(preferences.layer,-10000,10000);
-    for(const k of ['showPlane','top','connections'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    for(const k of ['showPlane','top','connections','showIgnored'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
     if(Number.isInteger(preferences.rotation))view.rotation=rotation(preferences.rotation);
     if(['solid','dim','transparent','hidden'].includes(preferences.above))view.above=preferences.above;
     if(['solid','dim','transparent','outline','hidden'].includes(preferences.below))view.below=preferences.below;
@@ -35,8 +35,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function storeWorld(){
     clearTimeout(persistTimer);
     try{
-      const {layer,showPlane,top,rotation,above,below,connections}=view;
-      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,top,rotation,above,below,connections}}));
+      const {layer,showPlane,top,rotation,above,below,connections,showIgnored}=view;
+      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,top,rotation,above,below,connections,showIgnored}}));
       storageHealthy=true;
     }catch{
       if(storageHealthy)notice('Autosave is unavailable. Export to save a copy.');
@@ -345,7 +345,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       canPlace:!!preview?.valid, anchored:!!preview?.anchored,
       canUndo:!playing&&history.length>0, canRedo:!playing&&future.length>0,
       playing, complete, panModifier:spaceHeld, dragging:dragged&&panning||!!pieceDrag?.moved,
-      snapSource, snapCount:snapCandidates.length,
+      snapSource, snapCount:availableSnaps().length,
       run:run?{caught:run.caught,lost:run.lost}:null
     };
   }
@@ -383,8 +383,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       const old=before.get(piece.id);
       for(const port of portsFor(piece)){
         if(!port.active)continue;
-        const next=portState(port,map);
-        const oldState=old?.kind===piece.kind&&portState(portsFor(old)[port.index],previousMap);
+        const next=portDisplayState(port,map);
+        const oldState=old?.kind===piece.kind&&portDisplayState(portsFor(old)[port.index],previousMap);
+        if(next==='ignored'&&!view.showIgnored)continue;
         if((oldState==='joined')!==(next==='joined')&&(next==='joined'||oldState==='joined'))marks.push({at:port.at,state:next});
       }
     }
@@ -491,7 +492,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(!selectPiece(id))return;
     const source=current();
     const own=parts[source.kind].ports[portIndex]&&portFor(source,portIndex);
-    if(!own?.active)return;
+    if(!own?.active||(!view.showIgnored&&portDisplayState(own,map)==='ignored'))return;
     const exclude=new Set([id]), candidates=[];
     for(const entries of map.ports.values()){
       for(const target of entries){
@@ -505,24 +506,40 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
         const distance=piece=>Math.min(rotation(piece.r-source.r),rotation(source.r-piece.r));
         options.sort((a,b)=>distance(a)-distance(b));
         const proposal=options.find(piece=>['x','y','z','r'].some(axis=>piece[axis]!==source[axis]));
-        if(proposal)candidates.push({key:target.piece.id+':'+target.index,at:target.at,proposal,owner:target.piece.id,kind:target.piece.kind,index:target.index});
+        if(proposal)candidates.push({key:target.piece.id+':'+target.index,at:target.at,proposal,owner:target.piece.id,kind:target.piece.kind,index:target.index,ignored:portDisplayState(target,map)==='ignored'});
       }
     }
-    snapSource={id,index:portIndex,at:own.at};
+    snapSource={id,index:portIndex,at:own.at,state:portDisplayState(own,map)};
     snapCandidates=candidates;snapOwners=new Map(candidates.map(candidate=>[candidate.key,candidate]));
     snapHover=null;updateUi();requestDraw();
   }
 
+  function availableSnaps(){
+    return view.showIgnored?snapCandidates:snapCandidates.filter(target=>!target.ignored);
+  }
+
+  function toggleIgnoredEnd(){
+    if(playing||!snapSource)return false;
+    const {id,index}=snapSource,piece=world.pieces.find(item=>item.id===id);
+    if(!piece)return false;
+    const port=portFor(piece,index);
+    const state=portDisplayState(port,map);
+    if(state==='joined'||state==='closed')return false;
+    edit(()=>{piece.ignoredPorts=(piece.ignoredPorts||0)^(1<<index);});
+    notice(state==='ignored'?'End restored.':'End ignored.');
+    return true;
+  }
+
   function previewConnection(candidateKey){
     const candidate=snapOwners?.get(candidateKey);
-    snapHover=candidate?{piece:candidate.proposal,valid:true}:null;
+    snapHover=candidate&&(!candidate.ignored||view.showIgnored)?{piece:candidate.proposal,valid:true}:null;
     requestDraw();
   }
 
   function applyConnection(candidateKey){
     if(playing)return;
     const candidate=snapOwners?.get(candidateKey),piece=current();
-    if(!candidate||!piece)return;
+    if(!candidate||!piece||(candidate.ignored&&!view.showIgnored))return;
     const {x,y,z,r}=candidate.proposal;
     edit(()=>{
       Object.assign(piece,{x,y,z,r});
@@ -544,15 +561,21 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const portPosition=at=>cam.project([at[0],at[1],at[2]+.11]);
     const visible=board.hit.map(({piece})=>piece);
     const visibleIds=new Set(visible.map(piece=>piece.id));
-    const ports=[];
+    const ports=[],seenSites=new Set();
     for(const piece of tool?[]:selected?[selected]:view.connections?visible:[]){
       for(const port of portsFor(piece)){
         if(!port.active)continue;
+        const state=portDisplayState(port,map);
+        const site=key(...port.at);
+        if((state==='ignored'&&!view.showIgnored)||(!selected&&(state==='joined'||seenSites.has(site))))continue;
         const point=portPosition(port.at);
-        if(onScreen(point))ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state:portState(port,map)});
+        if(onScreen(point)){
+          ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state});
+          seenSites.add(site);
+        }
       }
     }
-    const targets=snapCandidates.filter(target=>visibleIds.has(target.owner)).map(target=>({
+    const targets=availableSnaps().filter(target=>visibleIds.has(target.owner)).map(target=>({
       key:target.key,kind:target.kind,index:target.index,point:portPosition(target.at)
     })).filter(target=>onScreen(target.point));
     const visual=selected?(effects.pieces.get(selected.id)??selected):preview?.piece;
@@ -589,7 +612,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       above:['solid','dim','transparent','hidden'],
       below:['solid','dim','transparent','outline','hidden'],
       showPlane:[true,false],
-      connections:[true,false]
+      connections:[true,false],
+      showIgnored:[true,false]
     };
     if(!allowed[name]?.includes(value)||view[name]===value)return;
     if(name==='above'){
@@ -600,6 +624,10 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       visibilityMotion=motion.matches?null:tween(from,alpha[value],now,220);
     }
     view[name]=value;
+    if(name==='showIgnored'&&!value){
+      if(snapSource?.state==='ignored')clearConnection();
+      else snapHover=null;
+    }
     updateUi();requestDraw();deferSave();
   }
   function paint(kind,id,color){
@@ -681,7 +709,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     fadeAbove:()=>setViewOption('above',view.above==='transparent'?previousAbove:'transparent'),
     pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,
     beginPieceDrag,movePieceDrag,finishPieceDrag,
-    chooseConnection,previewConnection,applyConnection,cancelConnection,
+    chooseConnection,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
     paint,configure,changeSets,save,openSaved,
     setTheme:theme=>{if(['clouds','construction','laser'].includes(theme)&&theme!==world.theme)edit(()=>{world.theme=theme;});},
     rename:name=>{if(typeof name==='string'&&name.trim()&&name.trim()!==title)edit(()=>{title=name.trim().slice(0,60);});},

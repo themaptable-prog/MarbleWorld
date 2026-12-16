@@ -1,4 +1,4 @@
-import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portState, pieceColor, rotate, clamp, key, MARBLE_RADIUS } from './world.js';
+import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS } from './world.js';
 
 function worldPoint(piece,point){
   if(piece.visualRotation===undefined)return gridPoint(piece,point);
@@ -170,25 +170,34 @@ const brickHull=[[-.49,-.49,-.005],[.49,-.49,-.005],[.49,.49,-.005],[-.49,.49,-.
 const sideFaces=[
   [[-.49,.49],[-.49,-.49]], [[-.49,-.49],[.49,-.49]], [[.49,-.49],[.49,.49]], [[.49,.49],[-.49,.49]]
 ];
+const grooveWidth=.253;
+const grooveDepth=.176;
+const marbleElevation=MARBLE_RADIUS-grooveDepth;
+const profile=Array.from({length:11},(_,index)=>{
+  const angle=(index/10-.5)*Math.PI;
+  return [grooveWidth*Math.sin(angle),-grooveDepth*Math.cos(angle)];
+});
+
 function faceShading(c,cam,piece,color){
+  const ports=parts[piece.kind].ports;
   for(let i=0;i<4;i++){
     const [a,b]=sideFaces[i];
     const angle=(i-2+(piece.visualRotation??piece.r)+cam.rotation)*Math.PI/2;
-    const visible=Math.cos(angle)+Math.sin(angle)>.0001;
-    if(cam.top||!visible)continue;
+    if(cam.top||Math.cos(angle)+Math.sin(angle)<=.0001)continue;
     const faceAt=(t,z)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,z];
-    const flat=[faceAt(0,-.01),faceAt(1,-.01),faceAt(1,-.99),faceAt(0,-.99)];
-    const faceColor=hue(color,i%2?-.26:-.15), stroke=hue(color,-.30);
-    const cut=[flat[0],flat[1],flat[2],faceAt(.78,-.99)];
+    const cut=[faceAt(0,0)];
+    if(ports.some((port,index)=>port.heading===i&&active(piece,index))){
+      for(const [width,depth] of profile)cut.push(faceAt(.5+width/.98,depth));
+    }
+    cut.push(faceAt(1,0),faceAt(1,-.99),faceAt(.78,-.99));
     for(let t=0;t<=10;t++){
       const theta=t*Math.PI/10;
       cut.push(faceAt(.5+.28*Math.cos(theta),-.80+.28*Math.sin(theta)));
     }
-    cut.push(faceAt(.22,-.99),flat[3]);
-    localPoly(c,cam,piece,cut,faceColor,stroke,.9);
+    cut.push(faceAt(.22,-.99),faceAt(0,-.99));
+    localPoly(c,cam,piece,cut,hue(color,i%2?-.26:-.15),hue(color,-.30),.85);
   }
 }
-const grooveWidths=[-.275,-.237,-.137,.137,.237,.275];
 function ribbonEdges(points,width,zOffset){
   return points.map(([x,y,z],i)=>{
     const prev=points[Math.max(0,i-1)],next=points[Math.min(i+1,points.length-1)];
@@ -196,65 +205,144 @@ function ribbonEdges(points,width,zOffset){
     return [x-dy/d*width,y+dx/d*width,z+zOffset];
   });
 }
-function drawRibbon(c,cam,piece,points,color,isBrick=false){
-  if(!points||points.length<2)return;
-  const offsets=isBrick?[.006,.008,.010,.010,.008,.006]:[.095,.146,.012,.012,.146,.095];
-  const sides=grooveWidths.map((w,i)=>ribbonEdges(points,w,offsets[i]));
-  const rim=hue(color,isBrick?-.20:-.25);
-  const channel=hue(color,isBrick?-.31:-.25);
-  const shine=hue(color,.28), opposite=hue(color,-.07);
-  if(!isBrick&&!cam.top){
-    const underside=[ribbonEdges(points,-.275,-.085),ribbonEdges(points,.275,-.085)];
-    localPoly(c,cam,piece,[...underside[0],...underside[1].slice().reverse()],hue(color,-.30),rim,.6);
-    for(const [side,lower] of [[sides[0],underside[0]],[sides[5],underside[1]]]){
-      localPoly(c,cam,piece,[...side,...lower.slice().reverse()],hue(color,-.18),undefined);
+const ribbonHull=(left,right)=>[...left,...right.slice().reverse()];
+const disk=(radius,z,n=32)=>Array.from({length:n},(_,i)=>[Math.cos(i/n*Math.PI*2)*radius,Math.sin(i/n*Math.PI*2)*radius,z]);
+const channelCache=new WeakMap();
+function channel(points){
+  let mesh=channelCache.get(points);
+  if(!mesh){
+    const rim=[ribbonEdges(points,-grooveWidth,0),ribbonEdges(points,grooveWidth,0)];
+    mesh={rim,cavity:ribbonHull(...rim),strips:profile.map(([width,depth])=>ribbonEdges(points,width,depth))};
+    channelCache.set(points,mesh);
+  }
+  return mesh;
+}
+function tracePolygon(c,points){
+  points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
+  c.closePath();
+}
+function cutTop(c,cam,piece,meshes,opening,color){
+  const screen=verts=>verts.map(point=>cam.project(worldPoint(piece,point)));
+  const top=screen(brickHull);
+  c.save();
+  // Intersect the tile with the complement of each opening. Crossing cuts therefore
+  // share a cavity, and the flat top cannot paint across a groove mouth.
+  for(const hole of [...meshes.map(mesh=>mesh.aperture??mesh.cavity),...(opening?[opening]:[])]){
+    c.beginPath();tracePolygon(c,top);tracePolygon(c,screen(hole));c.clip('evenodd');
+  }
+  const gradient=c.createLinearGradient(top[0][0],Math.min(...top.map(point=>point[1])),top[0][0],Math.max(...top.map(point=>point[1])));
+  gradient.addColorStop(0,hue(color,.40));gradient.addColorStop(1,hue(color,.14));
+  polygon(c,top,gradient,hue(color,-.20),.9);
+  c.restore();
+}
+function paintTrough(c,cam,piece,mesh,color){
+  const screen=verts=>verts.map(point=>cam.project(worldPoint(piece,point)));
+  polygon(c,screen(mesh.cavity),hue(color,-.49));
+  const detailed=cam.scale>=42;
+  const steps=detailed?[0,1,2,3,4,5,6,7,8,9,10]:[0,2,4,6,8,10];
+  const strips=steps.map(index=>screen(mesh.strips[index]));
+  const selectedSide=strips[0][0][1]<strips.at(-1)[0][1]?1:-1;
+  const shades=strips.map((_,i)=>{
+    const t=i/(strips.length-1)*2-1;
+    return hue(color,-.46+.29*Math.abs(t)+.17*t*selectedSide);
+  });
+  const last=strips[0].length-1,sectionSize=detailed?6:Math.max(1,last),facets=[];
+  for(let start=0;start<last;start+=sectionSize){
+    const end=Math.min(last,start+sectionSize);
+    for(let i=0;i<strips.length-1;i++){
+      const near=strips[i].slice(start,end+1),far=strips[i+1].slice(start,end+1);
+      const mid=Math.floor(near.length/2),a=near[mid],b=far[mid];
+      facets.push({shape:ribbonHull(near,far),a,b,i,depth:(a[2]+b[2])*.5});
     }
   }
-  const fills=isBrick?[hue(color,-.13),hue(color,-.22),channel,hue(color,-.16),hue(color,-.06)]:[shine,opposite,channel,hue(color,-.10),hue(color,.14)];
-  for(let k=0;k<5;k++)localPoly(c,cam,piece,[...sides[k],...sides[k+1].slice().reverse()],fills[k],undefined);
-  for(const s of [sides[0],sides[5]])path(c,s.map(v=>cam.project(worldPoint(piece,v))),rim,cam.scale>24?1.05:.5);
-  if(!isBrick){
-    for(const i of [0,points.length-1])localPoly(c,cam,piece,[sides[0][i],sides[5][i],[sides[5][i][0],sides[5][i][1],sides[5][i][2]-.11],[sides[0][i][0],sides[0][i][1],sides[0][i][2]-.11]],hue(color,-.10),rim,.55);
+  facets.sort((a,b)=>a.depth-b.depth);
+  for(const {shape,a,b,i} of facets){
+    if(detailed){
+      const gradient=c.createLinearGradient(a[0],a[1],b[0],b[1]);
+      gradient.addColorStop(0,shades[i]);gradient.addColorStop(1,shades[i+1]);
+      polygon(c,shape,gradient);
+    }else polygon(c,shape,shades[i]);
   }
+  for(const [i,lip] of mesh.rim.entries())path(c,screen(lip),hue(color,i===0?.34:-.27),cam.scale>30?1.05:.55);
 }
-const disk=(radius,z,n=28)=>Array.from({length:n},(_,i)=>[Math.cos(i/n*Math.PI*2)*radius,Math.sin(i/n*Math.PI*2)*radius,z]);
+function drawRibbon(c,cam,piece,points,color){
+  const mesh=channel(points);
+  const left=ribbonEdges(points,-.285,0),right=ribbonEdges(points,.285,0);
+  const lowerLeft=ribbonEdges(points,-.285,-.215),lowerRight=ribbonEdges(points,.285,-.215);
+  const rim=hue(color,-.27);
+  if(!cam.top){
+    localPoly(c,cam,piece,ribbonHull(lowerLeft,lowerRight),hue(color,-.36));
+    for(const [side,lower] of [[left,lowerLeft],[right,lowerRight]]){
+      localPoly(c,cam,piece,ribbonHull(side,lower),hue(color,-.21),rim,.5);
+    }
+    for(const i of [0,left.length-1]){
+      const mouth=mesh.strips.map(strip=>strip[i]);
+      localPoly(c,cam,piece,[left[i],...mouth,right[i],lowerRight[i],lowerLeft[i]],hue(color,-.12),rim,.6);
+    }
+  }
+  localPoly(c,cam,piece,ribbonHull(left,mesh.rim[0]),hue(color,.32));
+  localPoly(c,cam,piece,ribbonHull(mesh.rim[1],right),hue(color,.07));
+  paintTrough(c,cam,piece,mesh,color);
+}
+const branchPaths=[[-.5,0,0],[0,-.5,0],[.5,0,0],[0,.5,0]].map(point=>[point,[0,0,0]]);
+const wellOpening=disk(.295,0);
+function brickChannel(points){
+  const mesh=channel(points);
+  if(!mesh.aperture)mesh.aperture=mesh.cavity.map(([x,y])=>[x,y,0]);
+  return mesh;
+}
+function drawWell(c,cam,piece,color,shaft){
+  const profile=[wellOpening,disk(.244,-.13),disk(.226,-.19)];
+  localPoly(c,cam,piece,profile[0],hue(color,-.28),hue(color,-.30),.9);
+  const [x,y]=cam.project(worldPoint(piece,[-.06,-.06,0]));
+  const [cx,cy]=cam.project(worldPoint(piece,[0,0,-.12]));
+  const light=c.createRadialGradient(x,y,cam.scale*.02,cx,cy,cam.scale*.35);
+  light.addColorStop(0,hue(color,.16));light.addColorStop(.45,hue(color,-.29));light.addColorStop(1,hue(color,-.60));
+  localPoly(c,cam,piece,profile[1],light);
+  localPoly(c,cam,piece,profile[2],shaft?hue(color,-.78):hue(color,-.39));
+  if(!shaft)localPoly(c,cam,piece,disk(.074,-.105),hue(color,.19),hue(color,-.36),.8);
+}
 function drawBrick(c,cam,piece,color){
   const part=parts[piece.kind];
+  const well=part.type==='fall'||part.type==='redirect';
+  const meshes=well?branchPaths.filter((_,i)=>active(piece,i)).map(brickChannel):[brickChannel(part.points)];
   faceShading(c,cam,piece,color);
-  localPoly(c,cam,piece,brickHull,hue(color,.25),hue(color,-.20),1);
-  if(part.type==='fall'||part.type==='redirect'){
-    for(let k=0;k<4;k++){
-      const port=part.ports[k];
-      const shown=part.type==='fall'?(piece.mask&(1<<k)):true;
-      if(shown)drawRibbon(c,cam,piece,[port.v,[0,0,.008]],color,true);
-      if(part.type==='redirect'&&(piece.exits&(1<<k))){
-        const [x,y]=port.v,[tx,ty]=[-y*.21,x*.21];
-        localPoly(c,cam,piece,[[x*.74,y*.74,.026],[x*.48+tx,y*.48+ty,.026],[x*.48-tx,y*.48-ty,.026]],'#fff7d8');
-      }
-    }
-    localPoly(c,cam,piece,disk(.297,.013),hue(color,-.25),hue(color,-.45),1);
-    localPoly(c,cam,piece,disk(.239,.018),part.type==='fall'?'#3c355d':hue(color,.32),undefined);
-    if(part.type==='redirect')localPoly(c,cam,piece,disk(.076,.034),hue(color,-.21),undefined);
-  }else{
-    drawRibbon(c,cam,piece,part.points,color,true);
-    if(part.type==='starter'){
-      for(const [k,v] of [[.36,.33],[.32,.30]]){
-        const fill=k>.34?hue(color,.30):hue(color,-.20);
-        localPoly(c,cam,piece,[[-.48,-k,v],[.26,-k,v],[.26,k,v],[-.48,k,v]],fill,hue(color,-.20),1);
-      }
-      for(const [x,y,col] of [[-.29,-.15,'#fb7f8c'],[-.09,.13,'#a58df4']]){
-        const projected=cam.project(worldPoint(piece,[x,y,.32]));
-        glass(c,projected[0],projected[1],Math.max(2,cam.scale*.158),col,'plain',0);
-      }
-      localPoly(c,cam,piece,[[-.49,.32,.31],[.27,.32,.31],[.25,.37,.16],[-.48,.37,.16]],hue(color,.09),hue(color,-.13),.8);
-    }
-    if(part.type==='catch'){
-      localPoly(c,cam,piece,disk(.43,.16),hue(color,.18),hue(color,-.21),1);
-      localPoly(c,cam,piece,disk(.34,.162),hue(color,-.34),hue(color,-.15),1);
-      localPoly(c,cam,piece,disk(.238,.166),hue(color,-.18),undefined);
-      drawRibbon(c,cam,piece,[[-.49,0,.169],[-.24,0,.169]],color,true);
+  if(well)drawWell(c,cam,piece,color,part.type==='fall');
+  for(const mesh of meshes)paintTrough(c,cam,piece,mesh,color);
+  if(well){
+    const inside=disk(.232,-.13);
+    localPoly(c,cam,piece,inside,part.type==='fall'?hue(color,-.72):hue(color,-.30));
+    if(part.type==='redirect')localPoly(c,cam,piece,disk(.074,-.105),hue(color,.18),hue(color,-.36),.8);
+  }
+  cutTop(c,cam,piece,meshes,well?wellOpening:null,color);
+  if(part.type==='redirect'){
+    for(let i=0;i<4;i++){
+      if(!(piece.exits&(1<<i)))continue;
+      const [x,y]=part.ports[i].v,[tx,ty]=[-y*.16,x*.16];
+      localPoly(c,cam,piece,[[x*.86,y*.86,-.115],[x*.62+tx,y*.62+ty,-.115],[x*.62-tx,y*.62-ty,-.115]],'#fff2c9');
     }
   }
+  if(part.type==='starter')drawStarter(c,cam,piece,color);
+  if(part.type==='catch')drawCatch(c,cam,piece,color);
+}
+function drawStarter(c,cam,piece,color){
+  for(const [k,v] of [[.36,.33],[.32,.30]]){
+    const fill=k>.34?hue(color,.30):hue(color,-.20);
+    localPoly(c,cam,piece,[[-.48,-k,v],[.26,-k,v],[.26,k,v],[-.48,k,v]],fill,hue(color,-.20),1);
+  }
+  for(const [x,y,col] of [[-.29,-.15,'#fb7f8c'],[-.09,.13,'#a58df4']]){
+    const projected=cam.project(worldPoint(piece,[x,y,.32]));
+    glass(c,projected[0],projected[1],Math.max(2,cam.scale*.158),col,'plain',0);
+  }
+  localPoly(c,cam,piece,[[-.49,.32,.31],[.27,.32,.31],[.25,.37,.16],[-.48,.37,.16]],hue(color,.09),hue(color,-.13),.8);
+}
+function drawCatch(c,cam,piece,color){
+  localPoly(c,cam,piece,disk(.43,.10),hue(color,.18),hue(color,-.21),1);
+  const [x,y]=cam.project(worldPoint(piece,[-.15,-.10,.03]));
+  const [cx,cy]=cam.project(worldPoint(piece,[.06,.05,-.04]));
+  const gradient=c.createRadialGradient(x,y,cam.scale*.025,cx,cy,cam.scale*.39);
+  gradient.addColorStop(0,hue(color,.23));gradient.addColorStop(.55,hue(color,-.30));gradient.addColorStop(1,hue(color,-.54));
+  localPoly(c,cam,piece,disk(.36,.075),gradient,hue(color,-.34),.8);
 }
 function glass(c,x,y,r,color,effect,t){
   if(r<1)return;
@@ -304,16 +392,21 @@ function drawPiece(c,cam,piece,color,style){
   else drawRibbon(c,cam,piece,parts[piece.kind].points,color);
 }
 function marker(c,pt,state,scale,hover){
-  const radius=clamp(scale*.092,5.5,9)+(hover?3:0);
-  const color=state==='joined'?'#008968':state==='blocked'?'#b72e50':'#9a6808';
-  const back=state==='joined'?'#d4fff1':state==='blocked'?'#ffe0e7':'#fff4c6';
-  ellipse(c,pt[0],pt[1],radius,radius,back,color,1.4);
+  const [x,y]=pt;
+  if(state==='joined'){
+    ellipse(c,x,y,clamp(scale*.048,2,4.5),clamp(scale*.048,2,4.5),'#008968','#defbf0',1);
+    return;
+  }
+  const radius=clamp(scale*.092,5.5,9)+(hover?2:0);
+  const color=state==='blocked'?'#b72e50':state==='ignored'?'#676d88':'#9a6808';
+  const back=state==='blocked'?'#ffe0e7':state==='ignored'?'#eff0fa':'#fff4c6';
+  ellipse(c,x,y,radius,radius,back,color,1.35);
   c.lineCap='round';
-  if(state==='joined')path(c,[[pt[0]-3,pt[1]],[pt[0]-1,pt[1]+2.4],[pt[0]+4,pt[1]-3]],color,1.5);
-  else if(state==='blocked'){
-    path(c,[[pt[0]-2.5,pt[1]-2.5],[pt[0]+2.5,pt[1]+2.5]],color,1.45);
-    path(c,[[pt[0]+2.5,pt[1]-2.5],[pt[0]-2.5,pt[1]+2.5]],color,1.45);
-  }else ellipse(c,pt[0],pt[1],2.2,2.2,undefined,color,1.3);
+  if(state==='blocked'){
+    path(c,[[x-2.5,y-2.5],[x+2.5,y+2.5]],color,1.45);
+    path(c,[[x-2.5,y+2.5],[x+2.5,y-2.5]],color,1.45);
+  }else if(state==='ignored')path(c,[[x-2.7,y],[x+2.7,y]],color,1.3);
+  else ellipse(c,x,y,2.2,2.2,undefined,color,1.3);
 }
 function framePiece(c,cam,piece,state){
   const color=state==='invalid'?'#d93559':state==='preview'?'#6b5fea':'#6549db';
@@ -326,10 +419,10 @@ function framePiece(c,cam,piece,state){
   c.restore();
 }
 function drawBall(c,cam,ball,t){
-  const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+MARBLE_RADIUS]);
+  const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+marbleElevation]);
   const r=Math.max(1.15,cam.scale*MARBLE_RADIUS);
   if(ball.effect==='trail'&&ball.trail.length>1){
-    const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+MARBLE_RADIUS]));
+    const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+marbleElevation]));
     for(let i=1;i<points.length;i++){
       c.globalAlpha=i/points.length*.46;
       path(c,[points[i-1],points[i]],ball.color,Math.max(1,r*i/points.length*.72));
@@ -362,7 +455,7 @@ const contains=(pts,x,y)=>pts.reduce((hit,[xi,yi],i)=>{
 // centre sorts in front of the ball. A brick physically over the marble still covers it.
 export function marbleDrawSlot(ball,index,cam,drawables,pieceSlots){
   const [x,y,z]=ball.pos;
-  const depth=cam.project([x,y,z+MARBLE_RADIUS])[2];
+  const depth=cam.project([x,y,z+marbleElevation])[2];
   let left=0,right=drawables.length;
   while(left<right){
     const middle=(left+right)>>>1;
@@ -465,7 +558,8 @@ export class Board {
         if(style!=='solid'&&piece.z!==view.layer&&!view.connections)continue;
         for(const port of portsFor(piece)){
           if(!port.active)continue;
-          const state=portState(port,index);
+          const state=portDisplayState(port,index);
+          if(state==='closed'||(state==='ignored'&&!view.showIgnored))continue;
           const point=cam.project([port.at[0],port.at[1],port.at[2]+.115]);
           const mark=port.at.join(',');
           if(view.placing&&state!=='joined')this.targets.push({port,state,point});
@@ -475,7 +569,8 @@ export class Board {
       }
       if(preview?.valid){
         for(const port of portsFor(preview.piece)){
-          const state=portState(port,index);
+          const state=portDisplayState(port,index);
+          if(state==='closed'||(state==='ignored'&&!view.showIgnored))continue;
           const point=cam.project([port.at[0],port.at[1],port.at[2]+.12]);
           marker(c,point,state,cam.scale,true);
         }
@@ -486,7 +581,7 @@ export class Board {
       c.save();
       c.globalAlpha=Math.min(1,effects.pulse*2);
       marker(c,point,state,cam.scale,true);
-      ellipse(c,point[0],point[1],10+(1-effects.pulse)*14,10+(1-effects.pulse)*14,undefined,state==='joined'?'#269f80':'#a96919',1.4);
+      ellipse(c,point[0],point[1],(state==='joined'?5:10)+(1-effects.pulse)*13,(state==='joined'?5:10)+(1-effects.pulse)*13,undefined,state==='joined'?'#269f80':'#a96919',1.4);
       c.restore();
     }
   }

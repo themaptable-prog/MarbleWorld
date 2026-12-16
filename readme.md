@@ -23,9 +23,14 @@ The included interface lives in `interface.js` and `interface.css`. The controll
 
 ## Action webs
 
-In the game, open **View → Controls** and choose **Orbit** or **Reach fan**. Both support tapping an action and holding the anchor while sliding along a strand. A dotted branch opens another set of choices.
+In the game, open **View** and select **Orbit** or **Reach fan** under **Action layout**. Both support tapping an action and holding the piece while sliding to an action. A dotted button opens another set of choices.
 
 - `build-controls.js` maps board gestures to piece and connection commands.
 - `marking-menu.js` renders and operates the shared action web, and `control-layouts.js` supplies its positioning layouts.
-- `toolbar-controls.js` attaches the same gesture to the surrounding toolbar menus.
 - An interface that draws on-world controls can optionally implement `sceneChanged(frame)` to receive projected anchors and ports after a board redraw.
+
+## Board controls
+
+**View** and **Layers** toggle their own panels, and each panel remembers whether it was open. The curved arrows in the bottom dock rotate the camera. Use the top hamburger menu for world management, marble sets or fullscreen.
+
+To hide an unused marker, tap the end and select **Ignore end**. Turn on **View → Show ignored ends** to see that marker again or use **Restore end**. The ignored flag is saved with the piece and controls its marker. A physically joined end is still displayed as a small dot.

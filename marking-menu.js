@@ -38,11 +38,7 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
   overlay.hidden=true;
   overlay.setAttribute('role','group');
   overlay.setAttribute('aria-label','Action web');
-  const lineLayer=document.createElement('div');
-  lineLayer.className='web-strands';
-  lineLayer.setAttribute('aria-hidden','true');
-  overlay.append(lineLayer);container.append(overlay);
-
+  container.append(overlay);
   const entries=new Map(), visited=new Set();
   let active=null, branch=[], hot=null, openSerial=0;
   const position=(element,point)=>{
@@ -60,7 +56,7 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     entriesForLevel.forEach((action,i)=>{
       const key=[...path,action.id].join('/');
       const point=points[i];
-      const entry=renderNode({action,key,point,start,depth});
+      const entry=renderNode({action,key,point,depth});
       if(branch[depth]===action.id)child=entry;
     });
     if(child?.action.children){
@@ -81,19 +77,17 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     };
     shape.animate((poses[effect]??poses.snap).map(transform=>({transform})),{duration:380,easing:'ease-out'});
   }
-  function renderNode({action,key,point,start,depth}){
+  function renderNode({action,key,point,depth}){
     let entry=entries.get(key);
     const signature=[action.icon,action.label,!!action.children,!!action.handle].join('|');
     if(entry&&entry.signature!==signature){
-      entry.button.remove();entry.strand.remove();entries.delete(key);entry=null;
+      entry.button.remove();entries.delete(key);entry=null;
     }
     if(!entry){
       const button=document.createElement('button');
       button.type='button';button.className='web-action';
       button.innerHTML='<span class="web-icon">'+icon(action.icon)+'</span><span class="web-text"></span><span class="web-dots" aria-hidden="true">•••</span>';
       button.querySelector('.web-text').textContent=action.label;
-      const strand=document.createElement('span');
-      strand.className='web-strand';strand.innerHTML='<span class="web-direction">❯</span>';
       button.addEventListener('click',event=>invoke(key,event.detail===0));
       button.addEventListener('pointerdown',()=>animate(button,entries.get(key)?.action.effect));
       button.addEventListener('pointerenter',()=>entries.get(key)?.action.preview?.(true));
@@ -105,11 +99,11 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
         move:(...a)=>entries.get(key)?.action.handle.move?.(...a),
         finish:(...a)=>entries.get(key)?.action.handle.finish?.(...a)
       });
-      lineLayer.append(strand);overlay.append(button);
-      entry={button,strand,signature};entries.set(key,entry);
+      overlay.append(button);
+      entry={button,signature};entries.set(key,entry);
     }
     Object.assign(entry,{action,key,point,depth,use:openSerial});
-    const {button,strand}=entry;
+    const {button}=entry;
     button.title=action.title??action.label;
     button.setAttribute('aria-label',action.title??action.label);
     button.setAttribute('aria-haspopup',action.children?'true':'false');
@@ -123,11 +117,6 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     button.classList.toggle('hot',key===hot);
     button.classList.toggle('branch-open',branch[depth]===action.id);
     position(button,point);
-    const angle=Math.atan2(point[1]-start[1],point[0]-start[0]);
-    position(strand,start);strand.style.width=distance(point,start)+'px';
-    strand.style.transform='rotate('+angle+'rad)';
-    strand.classList.toggle('hot',key===hot||branch[depth]===action.id);
-    strand.classList.toggle('unvisited',!!action.children&&!visited.has(key));
     return entry;
   }
   function refresh(){
@@ -136,7 +125,7 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     nodesAt(active.actions(),active.anchor,0,[],active.avoid??[]);
     for(const [key,entry] of entries){
       if(entry.use===openSerial)continue;
-      entry.button.remove();entry.strand.remove();entries.delete(key);
+      entry.button.remove();entries.delete(key);
     }
   }
   function open(spec){
@@ -146,7 +135,7 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
   function close(){
     if(!active)return false;
     active=null;branch=[];hot=null;overlay.hidden=true;
-    for(const entry of entries.values()){entry.button.remove();entry.strand.remove();}
+    for(const entry of entries.values()){entry.button.remove();}
     entries.clear();
     return true;
   }
