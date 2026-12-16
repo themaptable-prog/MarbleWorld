@@ -1,4 +1,4 @@
-import {parts, MARBLE_RADIUS} from './world.js';
+import {parts, MARBLE_RADIUS, routingMarks} from './world.js';
 
 const grooveWidth=.344, grooveDepth=.232;
 export const marbleElevation=MARBLE_RADIUS-grooveDepth;
@@ -52,9 +52,9 @@ function blockMesh(kind,mask,detail){
   const points=Array.from({length:count+1},(_,i)=>-.5+i/count);
   const top=(x,y)=>[x,y,height(x,y)];
   const tunnel=t=>Math.abs(t)<.35?-.99+.51*Math.sqrt(1-(t/.35)**2):-.99;
-  const underside=(x,y)=>[x,y,Math.max(tunnel(x),tunnel(y))];
+  const underside=(x,y)=>[x,y,kind==='dropPoint'?-.16:Math.max(tunnel(x),tunnel(y))];
   const shell=(a,b)=>mesh.quad(top(...a),underside(...a),underside(...b),top(...b));
-  if(kind==='fall'){
+  if(kind==='fall'||kind==='dropPoint'){
     const spokes=detail?48:24, rings=detail?5:3;
     const radial=(i,j)=>{
       const x=Math.cos(tau*i/spokes),y=Math.sin(tau*i/spokes);
@@ -154,41 +154,36 @@ uniform vec4 camera;
 uniform float zoom;
 uniform float depthCenter;
 out vec3 surface;
-out vec3 local;
 out vec4 color;
-flat out vec2 effect;
+flat out float marble;
 vec2 turn(vec2 xy,float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c)*xy;}
 void main(){
-  vec3 p=vec3(turn(vertex.xy*finish.y,instance.w),vertex.z*finish.y)+instance.xyz;
+  float mirror=finish.x<0.?-1.:1.;
+  vec3 p=vec3(turn(vec2(vertex.x,vertex.y*mirror),instance.w),vertex.z)+instance.xyz;
   vec2 uv=turn(p.xy,camera.x);
   float depth=camera.y>.5?p.z:(uv.x+uv.y)*.665+p.z*.73;
   vec2 projected=camera.y>.5?uv:vec2((uv.x-uv.y)*.8660254,(uv.x+uv.y)*.465-p.z*.94);
   vec2 pixel=screen.zw+projected*zoom;
   gl_Position=vec4(pixel.x/screen.x*2.-1.,1.-pixel.y/screen.y*2.,-(depth-depthCenter)/35000.,1.);
-  surface=vec3(turn(normal.xy,instance.w),normal.z);
-  local=vertex;color=ink;effect=finish;
+  surface=vec3(turn(vec2(normal.x,normal.y*mirror),instance.w),normal.z);
+  color=ink;marble=finish.y;
 }`;
 const fragmentSource=`#version 300 es
 precision highp float;
 in vec3 surface;
-in vec3 local;
 in vec4 color;
-flat in vec2 effect;
+flat in float marble;
 out vec4 pixel;
 void main(){
-  float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453);
-  if(color.a<.995&&grain>color.a)discard;
+  if(color.a<.995){
+    float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453);
+    if(grain>color.a)discard;
+  }
   vec3 n=normalize(surface);
   vec3 lamp=normalize(vec3(-.48,-.48,1.));
-  float light=.63+.33*max(0.,dot(n,lamp));
-  vec3 base=color.rgb*light+.065*max(n.z,0.);
-  if(effect.x>.5){
-    float stripe=smoothstep(.18,.24,abs(sin(local.x*12.+local.z*17.)));
-    float shine=pow(max(0.,dot(n,lamp)),24.);
-    float purple=effect.x>1.5&&effect.x<2.5?(.4+.6*sin(33.*local.x+45.*local.z)):0.;
-    base=mix(base,vec3(.82,.94,1.),.14*(1.-stripe))+.68*shine+purple*vec3(.20,.08,.35);
-    if(purple>.7&&grain>.975)base+=vec3(.8);
-  }
+  float lit=max(0.,dot(n,lamp));
+  vec3 base=color.rgb*(.63+.33*lit)+.065*max(n.z,0.);
+  if(marble>.5)base+=.52*pow(lit,24.);
   pixel=vec4(clamp(base,0.,1.),1.);
 }`;
 
@@ -211,10 +206,21 @@ function makeProgram(gl){
 function meshKey(piece,detail){
   return piece.kind+':'+(piece.kind==='fall'?piece.mask:0)+':'+(detail?1:0);
 }
+function markMesh(kind,exits,ccw,direction){
+  const mesh=meshGeometry(),height=topSurface(kind,0);
+  const point=([x,y])=>[x,y,height(x,y)+.031];
+  for(const polygon of routingMarks(kind,exits,ccw,direction)){
+    if(polygon.length===3){mesh.triangle(...polygon.map(point));continue;}
+    const end=polygon.length-1;
+    for(let i=0;i<end/2-1;i++)mesh.quad(...[polygon[i],polygon[i+1],polygon[end-i-1],polygon[end-i]].map(point));
+  }
+  return mesh.vertices;
+}
 function modelFor(key){
   if(key==='marble')return sphereMesh(10,16,MARBLE_RADIUS);
-  if(key==='particle')return sphereMesh(4,6,.11);
-  const [kind,mask,detail]=key.split(':');
+  const [kind,mask,detail,direction]=key.split(':');
+  if(kind==='redirectMark')return markMesh('redirect',Number(mask),detail==='1',-1);
+  if(kind==='dropMark')return markMesh('dropPoint',0,false,Number(direction));
   const part=parts[kind];
   return part.brick?blockMesh(kind,Number(mask),detail==='1'):trackMesh(part.points,detail==='1');
 }
@@ -227,7 +233,6 @@ export function createGpu(canvas){
   try{program=makeProgram(gl);}catch{return null;}
   const uniforms=Object.fromEntries(['screen','camera','zoom','depthCenter'].map(key=>[key,gl.getUniformLocation(program,key)]));
   const meshes=new Map(), persistent=new Map();
-  const effectIds={plain:1,galaxy:2,trail:3,confetti:4,puff:5};
   let staticKey=null,calls=0;
   function objectFor(key,cache){
     let obj=cache.get(key);
@@ -267,29 +272,22 @@ export function createGpu(canvas){
     }
   }
   function registerPiece(grouped,piece,color,alpha,detail){
-    group(grouped,meshKey(piece,detail),[
-      piece.x,piece.y,piece.z+1,(piece.visualRotation??piece.r)*pi2,...rgb(color),alpha,0,1
-    ]);
+    const position=[piece.x,piece.y,piece.z+1,(piece.visualRotation??piece.r)*pi2];
+    const finish=[piece.mirrored?-1:1,0];
+    group(grouped,meshKey(piece,detail),[...position,...rgb(color),alpha,...finish]);
+    if(piece.kind==='redirect'){
+      group(grouped,'redirectMark:'+piece.exits+':'+Number(piece.ccw),[...position,1,.84,.57,alpha,...finish]);
+    }
+    if(piece.kind==='dropPoint'&&piece.dropDirection>=0){
+      group(grouped,'dropMark:0:0:'+piece.dropDirection,[...position,1,.84,.57,alpha,...finish]);
+    }
   }
-  function registerBall(grouped,ball,time){
-    const [x,y,z]=ball.pos,ink=rgb(ball.color);
-    group(grouped,'marble',[x,y,z+marbleElevation,time,...ink,1,effectIds[ball.effect]??1,1]);
-    if(ball.effect==='trail'){
-      for(let i=3;i<ball.trail.length;i+=3){
-        const point=ball.trail[i],factor=(i+2)/(ball.trail.length+2);
-        group(grouped,'particle',[point[0],point[1],point[2]+marbleElevation,0,...ink,factor*.65,1,1.55*factor]);
-      }
-    }
-    if(ball.effect==='confetti'||ball.effect==='puff'){
-      for(let i=0;i<5;i++){
-        const angle=time*3+x+i*tau/5,distance=.36+i*.07;
-        const color=ball.effect==='confetti'?rgb(['#fb8aa8','#ffdc76','#9d91ff','#68f4cf','#ffffff'][i]):rgb('#b5c88b');
-        group(grouped,'particle',[x+Math.cos(angle)*distance,y+Math.sin(angle)*distance,z+.12+i*.045,0,...color,.77,0,ball.effect==='puff'?.91:.55]);
-      }
-    }
+  function registerBall(grouped,ball){
+    const [x,y,z]=ball.pos;
+    group(grouped,'marble',[x,y,z+marbleElevation,0,...rgb(ball.color),1,1,1]);
   }
   return {
-    draw(view,width,height,id,objects,moving,balls,time){
+    draw(view,width,height,id,objects,moving,balls){
       if(gl.isContextLost())return false;
       calls=0;
       gl.viewport(0,0,canvas.width,canvas.height);
@@ -309,7 +307,7 @@ export function createGpu(canvas){
       }
       const dynamic=new Map();
       for(const obj of moving)registerPiece(dynamic,obj.piece,obj.color,obj.alpha,detail);
-      for(const ball of balls)registerBall(dynamic,ball,time);
+      for(const ball of balls)registerBall(dynamic,ball);
       upload(dynamic,live,gl.DYNAMIC_DRAW);
       for(const prepared of [persistent,live])for(const item of prepared.values()){
         if(!item.count)continue;

@@ -37,10 +37,14 @@ To hide an unused marker, tap the end and select **Ignore end**. Turn on **View 
 
 Use **Courses** in the header to open a local save or a sample. **Terrace Test** contains 5,053 pieces and two working runs. Export course files from **Main menu → World** to share them or back them up.
 
-- Filter the single Parts list by tags. Open a row to configure its connections, choose a quick variation, or pick a colour. Click the board to place a part, drag it there from the list, or use **Build** on a phone and tap the board twice to confirm placement.
+- Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. You can also start with a board connection to filter the list by parts that fit the surrounding pieces. Clear the filter with the × beside its label.
+- Configure the part in **Parts** before placing it. On desktop, select a part, move the pointer out of the picker and click the board. Returning to the picker disarms placement until you click the part again. On touch, choose a part and tap the board twice to place it in a free cell, or tap a green connection to snap directly.
+- Use **Mirror** in the picker or on a placed piece. The small arrow beside **Rotate** opens both directions, and the main button repeats the one you used last. Press **Delete** a second time before the colour drains to confirm.
+- **Replicate along** is available in **Options** for straight pieces and straight drop ramps. For a placed piece, open **Height → Replicate along**. Copies continue along the path, including the slope on straight ramps.
+- **Spawn / Catch** filters the list to the starter, drop point and catch bowl. Set the drop point’s marble count and choose a straight drop or a direction. Marbles use plain colours and collide when rolling or falling.
 - Turn on **Multi-select** in the bottom dock and tap pieces to select them. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
 - Use the **Paint brush** in Parts. Tap to paint one piece or drag across several. Undo reverts the entire stroke.
-- Right-click the board to rotate right, drag with the right mouse button to turn in either direction, or swipe horizontally with two fingers. The compass follows the camera in both views.
+- Right-click the board to rotate right, drag with the right mouse button to turn in either direction, or swipe horizontally with two fingers. Rotation pivots around the last piece you interacted with.
 - **Go to layer** shows five levels in either direction. It recentres after each adjustment. **Visibility** styles parts above and below, unused support bricks, and the optional guides one level up and down.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.
 

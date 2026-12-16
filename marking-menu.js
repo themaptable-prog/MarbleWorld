@@ -3,6 +3,27 @@ import {actionPositions} from './control-layouts.js';
 export const HOLD_DELAY=350;
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 
+export function confirmPress(button,key,label,run){
+  const now=performance.now();
+  if(button.confirmation?.key===key&&button.confirmation.until>now){
+    clearConfirmation(button);
+    run();
+    return;
+  }
+  clearConfirmation(button);
+  button.confirmation={key,until:now+3000,timer:setTimeout(()=>clearConfirmation(button),3000),label};
+  button.setAttribute('aria-label','Confirm '+label.toLowerCase());
+  button.title='Press again to confirm';
+  button.classList.add('confirming');
+}
+function clearConfirmation(button){
+  if(!button.confirmation)return;
+  const {timer,label}=button.confirmation;
+  clearTimeout(timer);delete button.confirmation;
+  button.classList.remove('confirming');
+  button.setAttribute('aria-label',label);button.title=label;
+}
+
 export function bindDragHandle(button,handle){
   let gesture=null,skipClick=false;
   button.addEventListener('pointerdown',event=>{
@@ -77,11 +98,15 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     };
     shape.animate((poses[effect]??poses.snap).map(transform=>({transform})),{duration:380,easing:'ease-out'});
   }
+  function removeEntry(entry){
+    clearConfirmation(entry.button);
+    entry.button.remove();entry.expander?.remove();
+  }
   function renderNode({action,key,point,depth}){
     let entry=entries.get(key);
-    const signature=[action.icon,action.label,!!action.children,!!action.handle].join('|');
+    const signature=[action.icon,action.label,!!action.children,!!action.run,!!action.handle].join('|');
     if(entry&&entry.signature!==signature){
-      entry.button.remove();entries.delete(key);entry=null;
+      removeEntry(entry);entries.delete(key);entry=null;
     }
     if(!entry){
       const button=document.createElement('button');
@@ -100,19 +125,38 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
         finish:(...a)=>entries.get(key)?.action.handle.finish?.(...a)
       });
       overlay.append(button);
-      entry={button,signature};entries.set(key,entry);
+      let expander;
+      if(action.children&&action.run){
+        expander=document.createElement('button');
+        expander.type='button';expander.className='web-expander';
+        expander.innerHTML=icon('down');
+        expander.addEventListener('click',event=>invoke(key,event.detail===0,true));
+        overlay.append(expander);
+      }
+      entry={button,expander,signature};entries.set(key,entry);
     }
     Object.assign(entry,{action,key,point,depth,use:openSerial});
-    const {button}=entry;
-    button.title=action.title??action.label;
-    button.setAttribute('aria-label',action.title??action.label);
-    button.setAttribute('aria-haspopup',action.children?'true':'false');
-    if(action.children)button.setAttribute('aria-expanded',branch[depth]===action.id);
-    else button.removeAttribute('aria-expanded');
+    const {button,expander}=entry;
+    if(!button.confirmation){
+      button.title=action.title??action.label;
+      button.setAttribute('aria-label',action.title??action.label);
+    }
+    const branchButton=expander??button;
+    if(expander){
+      expander.title=action.expandLabel;expander.setAttribute('aria-label',action.expandLabel);
+      const side=point[0]+40<container.clientWidth?1:-1;
+      position(expander,[point[0]+side*33,point[1]-11]);
+    }
+    if(action.children){
+      branchButton.setAttribute('aria-haspopup','true');
+      branchButton.setAttribute('aria-expanded',branch[depth]===action.id);
+    }else {
+      branchButton.removeAttribute('aria-haspopup');branchButton.removeAttribute('aria-expanded');
+    }
     if(typeof action.pressed==='boolean')button.setAttribute('aria-pressed',action.pressed);
     else button.removeAttribute('aria-pressed');
     if(Number.isFinite(action.angle))button.style.setProperty('--heading',action.angle+'rad');
-    button.classList.toggle('unvisited',!!action.children&&!visited.has(key));
+    button.classList.toggle('unvisited',!!action.children&&!action.run&&!visited.has(key));
     button.classList.toggle('danger',!!action.danger);
     button.classList.toggle('handle',!!action.handle);
     button.classList.toggle('hot',key===hot);
@@ -126,24 +170,27 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     nodesAt(active.actions(),active.anchor,0,[],active.avoid??[]);
     for(const [key,entry] of entries){
       if(entry.use===openSerial)continue;
-      entry.button.remove();entries.delete(key);
+      removeEntry(entry);entries.delete(key);
     }
   }
   function open(spec){
-    if(active?.id!==spec.id){branch=[];hot=null;visited.clear();}
+    if(active?.id!==spec.id){
+      branch=[];hot=null;visited.clear();
+      for(const entry of entries.values())clearConfirmation(entry.button);
+    }
     active=spec;overlay.hidden=false;refresh();
   }
   function close(){
     if(!active)return false;
     active=null;branch=[];hot=null;overlay.hidden=true;
-    for(const entry of entries.values()){entry.button.remove();}
+    for(const entry of entries.values())removeEntry(entry);
     entries.clear();
     return true;
   }
-  function invoke(key,keyboard=false){
+  function invoke(key,keyboard=false,expand=false){
     const entry=entries.get(key);
     if(!entry)return;
-    if(entry.action.children){
+    if(entry.action.children&&(!entry.action.run||expand)){
       visited.add(key);
       const path=key.split('/');
       branch=branch[entry.depth]===entry.action.id?path.slice(0,-1):path;
@@ -153,7 +200,11 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
       }
     }else if(entry.action.run){
       animate(entry.button,entry.action.effect);
-      entry.action.run();
+      const {action}=entry;
+      if(action.closeBranch){branch=branch.slice(0,entry.depth-1);hot=null;}
+      if(action.confirm)confirmPress(entry.button,active.id,action.label,action.run);
+      else action.run();
+      if(action.closeBranch)refresh();
     }
   }
   function trace(clientX,clientY){
@@ -176,8 +227,8 @@ export function createMarkingMenu(container,{icon,mode=()=> 'orbit'}){
     if(!active)return false;
     trace(clientX,clientY);
     const entry=entries.get(hot);hot=null;
-    if(entry&&!entry.action.children){invoke(entry.key);return true;}
+    if(entry&&(!entry.action.children||entry.action.run)){invoke(entry.key);return true;}
     refresh();return false;
   }
-  return {open,close,refresh,trace,release,toLocal,element:overlay,get current(){return active?.id??null;}};
+  return {open,close,refresh,trace,release,invoke,toLocal,element:overlay,get current(){return active?.id??null;}};
 }

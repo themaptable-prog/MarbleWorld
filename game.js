@@ -1,4 +1,4 @@
-import {parts, colors, effects, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active} from './world.js';
+import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong} from './world.js';
 import {Board, camera} from './render.js';
 import {sampleCourses} from './courses.js';
 
@@ -30,10 +30,13 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     for(const side of ['upperPlane','lowerPlane'])if(['off','grid','tint','outline'].includes(preferences[side]))view[side]=preferences[side];
   }
   let history=[],future=[],chosen=null,tool=null,preview=null,hover=null,mouse=null,dragPlan=null;
+  let focusId=null,focusSample=null,filterEnd=null,filterCache=null,revision=0;
+  const endKey=port=>port.piece.id+':'+port.index;
+  const armed=()=>!!tool?.armed;
   let multi=false,batch=new Set(),copyGroup=null,groupDrag=null,brush=null,stroke=null;
   let cameraSwipe=null,touchPair=null;
   let attachmentIndex=null,pieceDrag=null, snapSource=null, snapCandidates=[], snapHover=null, snapOwners=null;
-  let run=null, playing=false, complete=false, dirty=true, frameTime=0, runClock=0, framePending=false;
+  let run=null, playing=false, complete=false, dirty=true, frameTime=0, framePending=false;
   let persistTimer, storageHealthy=true, touchArmed=false;
   const current=()=>map.byId.get(chosen);
   function scheduleFrame(){
@@ -61,11 +64,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function deferSave(){clearTimeout(persistTimer);persistTimer=setTimeout(storeWorld,180);}
 
   const snapshot=()=>({world:clone(world),title});
-  function clearRun(){run=null;playing=false;complete=false;runClock=0;}
+  function clearRun(){run=null;playing=false;complete=false;}
   function applyState(state){
     const previous=world.pieces, sameWorld=title===state.title;
     animations.clear();portFlash=null;
-    world=state.world;title=state.title;chosen=null;tool=null;preview=null;hover=null;touchArmed=false;
+    world=state.world;title=state.title;chosen=null;focusId=null;focusSample=null;filterEnd=null;tool=null;preview=null;hover=null;touchArmed=false;
     batch.clear();copyGroup=null;groupDrag=null;stroke=null;dragPlan=null;
     clearRun();refresh();
     if(sameWorld)animatePieces(previous);
@@ -88,11 +91,16 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   function refresh(){
     clearConnection();
-    map=indexes(world.pieces);
+    map=indexes(world.pieces);revision++;
+    if(filterEnd){
+      const target=portByKey(filterEnd);
+      if(!target?.active)filterEnd=null;
+    }
+    if(tool?.end!=null)buildPickerTargets();
     batch=new Set([...batch].filter(id=>map.byId.has(id)));
     hover=null;
-    if(tool&&mouse&&!touchArmed)updatePreview();
-    else if(!tool)preview=null;
+    if(armed()&&mouse&&!touchArmed)updatePreview();
+    else if(!armed()||!mouse)preview=null;
     updateUi();deferSave();requestDraw();
   }
   function undo(){
@@ -103,69 +111,123 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(playing||!future.length)return;
     pushHistory(snapshot());applyState(future.pop());
   }
-  function selectTool(kind,variant={}){
+  function selectTool(kind,variant={},options={}){
     if(playing||!Object.hasOwn(parts,kind))return;
     clearConnection();batch.clear();multi=false;copyGroup=null;brush=null;
-    tool={kind,r:0,option:0,anchorKey:'',variant:{...variant}};
+    tool={kind,r:rotation(options.r??0),option:0,anchorKey:'',variant:{...variant},end:options.end??null,armed:!!options.armed};
     chosen=null;mouse=null;touchArmed=false;preview=null;hover=null;
+    updateUi();requestDraw();
+  }
+  function setToolArmed(value){
+    if(!tool||playing)return;
+    tool.armed=value;
+    if(!value){tool.end=null;tool.anchorKey='';clearConnection();}
+    else if(tool.end!==null)buildPickerTargets();
+    mouse=null;preview=null;hover=null;touchArmed=false;
+    updateUi();requestDraw();
+  }
+  function chooseToolEnd(index){
+    if(!tool||playing)return;
+    tool.end=index===tool.end?null:index;
+    tool.anchorKey='';touchArmed=false;
+    if(tool.end!==null)buildPickerTargets();
+    else clearConnection();
+    if(armed()&&mouse)updatePreview();
     updateUi();requestDraw();
   }
   function changeToolVariant(variant){
     if(!tool||playing)return;
     tool.variant={...variant};
-    if(mouse)updatePreview();
+    touchArmed=false;tool.anchorKey='';
+    if(tool.end!==null){
+      if(active({...makePiece('preview',tool.kind,0,0,0),...variant},tool.end))buildPickerTargets();
+      else {tool.end=null;clearConnection();}
+    }
+    if(armed()&&mouse)updatePreview();
     updateUi();requestDraw();
   }
   function selectHand(){
-    clearConnection();pieceDrag=null;groupDrag=null;stroke=null;brush=null;
+    clearConnection();pieceDrag=null;groupDrag=null;stroke=null;brush=null;filterEnd=null;
     batch.clear();multi=false;copyGroup=null;
     tool=null;chosen=null;preview=null;hover=null;touchArmed=false;dragPlan=null;updateUi();requestDraw();
   }
   function toolAt(clientX,clientY,commit=false){
-    if(!tool||playing)return;
+    if(!armed()||playing)return;
     mouse=pointerPosition({clientX,clientY});
     updatePreview();
     if(commit&&preview?.valid)place();
     else {updateUi();requestDraw();}
   }
   function leaveTool(){
-    if(tool&&!touchArmed){mouse=null;preview=null;hover=null;updateUi();requestDraw();}
+    if(armed()&&!touchArmed){mouse=null;preview=null;hover=null;updateUi();requestDraw();}
+  }
+  function portByKey(value){
+    if(!value)return null;
+    const [id,i]=value.split(':').map(Number),piece=map.byId.get(id);
+    return piece&&parts[piece.kind].ports[i]?portFor(piece,i):null;
+  }
+  function inBounds(piece){
+    return [piece.x,piece.y,piece.z].every(n=>Math.abs(n)<=10000);
+  }
+  function placement(piece,variant,connection=null){
+    const count=canReplicate(piece.kind)?clamp(Math.round(variant.repeat)||1,1,32):1;
+    const end=connection===null?(variant.repeatEnd===0?0:1):1-connection;
+    const pieces=[piece,...(count>1?replicateAlong(piece,end,count-1):[])];
+    return {
+      piece,pieces,
+      valid:world.pieces.length+pieces.length<=MAX_PARTS&&pieces.every(item=>inBounds(item)&&!blocked(item,map))
+    };
+  }
+  function placementChoices(kind,target,variant={},ownEnd=null){
+    if(!target?.active||connects(target,map))return [];
+    const {repeat,repeatEnd,...settings}=variant;
+    return snapChoices(kind,target,settings,ownEnd).map(({piece,i})=>({...placement(piece,variant,i),i}));
   }
   function toolSnaps(target){
-    return snapChoices(tool.kind,target).map(choice=>({...choice,piece:{...choice.piece,...tool.variant}}))
-      .filter(choice=>active(choice.piece,choice.i))
-      .sort((a,b)=>Number(blocked(a.piece,map))-Number(blocked(b.piece,map)));
+    return placementChoices(tool.kind,target,tool.variant,tool.end);
+  }
+  function catalogueFits(kind,variant={},end=null){
+    if(!filterEnd)return true;
+    if(filterCache?.map!==map||filterCache.end!==filterEnd)filterCache={map,end:filterEnd,choices:new Map()};
+    const stamp=JSON.stringify([kind,variant.mirrored,variant.mask,variant.repeat,end]);
+    if(!filterCache.choices.has(stamp)){
+      filterCache.choices.set(stamp,placementChoices(kind,portByKey(filterEnd),variant,end).some(choice=>choice.valid));
+    }
+    return filterCache.choices.get(stamp);
   }
   function updatePreview(){
-    if(!tool||!mouse||!board.cam||playing){preview=null;hover=null;return;}
-    const {kind}=tool;
-    const hit=board.at(mouse.x,mouse.y);
+    if(!armed()||!mouse||!board.cam||playing){preview=null;hover=null;return;}
+    const {kind,variant}=tool;
     hover=board.portAt(mouse.x,mouse.y);
     if(hover){
-      const id=hover.piece.id+':'+hover.index;
-      const choices=toolSnaps(hover);
-      if(choices.length){
-        if(tool.anchorKey!==id){tool.anchorKey=id;tool.option=Math.max(0,choices.findIndex(({piece})=>piece.r===tool.r&&!blocked(piece,map)));}
-        const selection=choices[tool.option%choices.length].piece;
-        preview={piece:selection,valid:!blocked(selection,map),anchored:true};
+      const id=endKey(hover);
+      const choices=toolSnaps(hover).filter(option=>option.valid);
+      if(choices.length&&(!filterEnd||filterEnd===id)){
+        if(tool.anchorKey!==id){tool.anchorKey=id;tool.option=Math.max(0,choices.findIndex(({piece})=>piece.r===tool.r));}
+        preview={...choices[tool.option%choices.length],anchored:true};
         return;
       }
     }
     tool.anchorKey='';
+    if(tool.end!==null||filterEnd){preview=null;return;}
+    const hit=board.at(mouse.x,mouse.y);
     let x,y,z=view.layer;
     const stack=parts[kind].brick&&hit&&parts[hit.kind].brick;
     if(stack){x=hit.x;y=hit.y;z=hit.z+1;}
     else [x,y]=board.cam.unproject(mouse.x,mouse.y,z).map(Math.round);
-    const piece={...makePiece('preview',kind,x,y,z,tool.r),...tool.variant};
-    preview={piece,valid:Math.abs(x)<=10000&&Math.abs(y)<=10000&&Math.abs(z)<=10000&&!blocked(piece,map),stack:!!stack};
+    const {repeat,repeatEnd,...settings}=variant;
+    const piece={...makePiece('preview',kind,x,y,z,tool.r),...settings};
+    preview={...placement(piece,variant),stack:!!stack};
   }
   function rotatePart(direction=1){
     if(playing)return;
     if(tool){
+      touchArmed=false;
       if(tool.anchorKey&&hover){
-        const options=toolSnaps(hover);
+        const options=toolSnaps(hover).filter(option=>option.valid);
         if(options.length)tool.option=(tool.option+direction+options.length)%options.length;
       }else tool.r=rotation(tool.r+direction);
+      if(tool.end!==null)buildPickerTargets();
       updatePreview();updateUi();requestDraw();
       return;
     }
@@ -175,14 +237,37 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(blocked(proposal,map,new Set([piece.id]))){notice('Rotation overlaps another piece.');return;}
     edit(()=>{piece.r=proposal.r;},true);
   }
-  function place(){
-    if(!tool||playing||!preview)return;
-    if(!preview.valid){notice('That space is occupied.');return;}
-    if(world.pieces.length>=MAX_PARTS){notice('This course already has 20,000 pieces.');return;}
-    const piece={...preview.piece,id:world.next};
+  function commitPlacement(plan){
+    if(!plan.valid){notice('Those pieces overlap or exceed the build limit.');return false;}
     edit(()=>{
-      world.pieces.push(piece);world.next++;chosen=piece.id;tool=null;preview=null;touchArmed=false;
+      const first=world.next;
+      for(const piece of plan.pieces)world.pieces.push({...piece,id:world.next++});
+      chosen=first;focusId=first;focusSample=null;attachmentIndex=null;
+      filterEnd=null;tool=null;preview=null;touchArmed=false;
     });
+    return true;
+  }
+  function place(){
+    if(!armed()||playing||!preview)return false;
+    return commitPlacement(preview);
+  }
+  function mirrorPart(){
+    if(playing)return;
+    const piece=current();
+    if(!piece)return;
+    const proposal={...piece,mirrored:!piece.mirrored};
+    if(blocked(proposal,map,new Set([piece.id]))){notice('Mirroring overlaps another piece.');return;}
+    edit(()=>{piece.mirrored=proposal.mirrored;});
+  }
+  function repeatPiece(id,end,count){
+    const piece=map.byId.get(id);
+    if(playing||!piece||!canReplicate(piece.kind))return false;
+    const copies=replicateAlong(piece,end===0?0:1,clamp(Math.round(count)||1,1,31));
+    if(world.pieces.length+copies.length>MAX_PARTS||copies.some(item=>!inBounds(item)||blocked(item,map))){
+      notice('Those copies overlap or exceed the build limit.');return false;
+    }
+    edit(()=>{for(const item of copies)world.pieces.push({...item,id:world.next++});});
+    return true;
   }
   function remove(){
     const piece=current();
@@ -191,7 +276,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   function movement(piece,steps){
     const result={piece:{...piece,z:piece.z+steps},fill:[],removals:new Set(),valid:Math.abs(piece.z+steps)<=10000};
-    if(parts[piece.kind].brick&&steps>0){
+    if(parts[piece.kind].brick&&piece.kind!=='dropPoint'&&steps>0){
       for(let i=0;i<steps;i++)result.fill.push({...piece,id:'filler'+i,z:piece.z+i,liftParent:piece.id});
     }
     if(parts[piece.kind].brick&&steps<0){
@@ -219,8 +304,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function runAction(){
     if(playing){playing=false;updateUi();requestDraw();return;}
     if(!run||complete){
-      if(!world.pieces.some(p=>p.kind==='starter')){notice('Add a Marble starter from Special.');return;}
-      run=new Run(world,map);runClock=0;complete=false;
+      if(!world.pieces.some(p=>isSource(p.kind))){notice('Add a source from Spawn / Catch.');return;}
+      run=new Run(world,map);complete=false;
     }
     selectHand();
     playing=true;frameTime=0;updateUi();requestDraw();
@@ -245,13 +330,19 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(tool)touchArmed=false;
     updateUi();requestDraw();deferSave();
   }
-  function setCamera(change){
+  function setCamera(change,aroundPiece=false){
     const center=[board.width*.5,board.height*.565];
-    const target=board.width&&board.height?camera(board.width,board.height,view).unproject(...center,view.layer):null;
+    const before=camera(board.width,board.height,view);
+    const piece=aroundPiece&&map.byId.get(focusId);
+    const points=piece&&parts[piece.kind].points;
+    const local=points?.[focusSample??Math.floor(points.length/2)]??[0,0,0];
+    const target=piece?worldPoint(piece,local):[...before.unproject(...center,view.layer),view.layer];
+    const projected=piece?before.project(target):center;
+    const pivot=projected[0]>24&&projected[0]<board.width-24&&projected[1]>24&&projected[1]<board.height-24?projected:center;
     change();touchArmed=false;
-    if(target){
-      const updated=camera(board.width,board.height,view).project([...target,view.layer]);
-      view.panX+=center[0]-updated[0];view.panY+=center[1]-updated[1];
+    if(board.width&&board.height){
+      const updated=camera(board.width,board.height,view).project(target);
+      view.panX+=pivot[0]-updated[0];view.panY+=pivot[1]-updated[1];
     }
     updateUi();requestDraw();deferSave();
   }
@@ -280,7 +371,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     effects.selected=batch;
     effects.moving=groupDrag?batch:null;
     effects.paint=stroke?{color:brush,ids:stroke.ids}:null;
-    board.draw(world,map,view,run,dragPlan??snapHover??preview,pieceDrag?null:current(),hover,runClock,effects);
+    board.draw(world,map,view,run,dragPlan??snapHover??preview,pieceDrag?null:current(),hover,effects);
     if(sceneChanged)sceneChanged(interactionScene(effects));
   }
   function frame(time){
@@ -289,7 +380,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(playing&&run){
       const sections=Math.max(1,Math.ceil(elapsed/.0125));
       for(let i=0;i<sections;i++)run.update(elapsed/sections);
-      runClock+=elapsed;dirty=true;
+      dirty=true;
       updateUi();
       if(!run.remaining&&run.balls.every(ball=>ball.mode==='stopped')){
         playing=false;complete=true;updateUi();notice('Run complete · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''));
@@ -299,7 +390,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       const renderer=board.renderer;
       projectAfterView();
       if(board.renderer!==renderer)updateUi();
-      if(tool&&mouse&&!touchArmed&&!pointerMoved&&pointers.size===0){
+      if(armed()&&mouse&&!touchArmed&&!pointerMoved&&pointers.size===0){
         updatePreview();projectAfterView();updateUi();
       }
       dirty=animations.size>0||!!planeMotion||!!visibilityMotion||!!portFlash;
@@ -325,7 +416,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(pointers.size===1){
       pointerMoved=false;dragged=false;
       cameraSwipe=event.button===2?position:null;
-      panning=(!tool||playing||spaceHeld||event.button===1)&&!cameraSwipe;
+      panning=(!armed()||playing||spaceHeld||event.button===1)&&!cameraSwipe;
       if(event.button===0&&!playing&&!spaceHeld&&!event.altKey){
         if(brush){panning=false;stroke={point:position,ids:new Set()};paintStroke(event);}
         if(multi&&(copyGroup||id!=null))panning=false;
@@ -388,7 +479,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       }
       pointer.last=at;
     }
-    if(tool&&(event.pointerType!=='touch'||pointerMoved)){
+    if(armed()&&(event.pointerType!=='touch'||pointerMoved)){
       mouse=at;touchArmed=false;updatePreview();updateUi();requestDraw();
     }
   }
@@ -417,14 +508,14 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       if(multi){
         if(copyGroup&&board.cam)previewCopy(event,true);
         else if(!pointerMoved)selectBatch(board.at(at.x,at.y)?.id??null);
-      }else if(tool){
+      }else if(armed()){
         const before=touchPreviewSignature();
         mouse=at;updatePreview();
         if(event.pointerType==='touch'&&(!touchArmed||before!==touchPreviewSignature())){
           touchArmed=true;
           updateUi();requestDraw();
         }else place();
-      }else selectPiece(board.at(at.x,at.y)?.id??null);
+      }else selectPiece(board.at(at.x,at.y)?.id??null,event.clientX,event.clientY);
     }
     cameraSwipe=null;dragged=false;panning=false;pointerMoved=false;updateUi();
   }
@@ -443,16 +534,17 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   const finished=(transition,now)=>now-transition.start>=transition.duration;
   function updateUi(){
-    view.placing=!!tool&&!playing;
+    view.placing=armed()&&!playing;
     update(state());
   }
 
   function state(){
     return {
-      world, view, title, saves, selected:current(), tool, renderer:board.renderer, multi, selectedCount:batch.size, copying:!!copyGroup, brush,
+      world, view, title, saves, revision, selected:current(), tool, renderer:board.renderer, multi, selectedCount:batch.size, selectionKey:[...batch].join(','), copying:!!copyGroup, brush,
       canPlace:!!preview?.valid, anchored:!!preview?.anchored, touchArmed,
       canUndo:!playing&&history.length>0, canRedo:!playing&&future.length>0,
       playing, complete, panModifier:spaceHeld, dragging:dragged&&panning||!!pieceDrag?.moved,
+      filterEnd, filterLabel:filterEnd?parts[portByKey(filterEnd).piece.kind].label+' · End '+(portByKey(filterEnd).index+1):null,
       snapSource, snapCount:availableSnaps().length,
       run:run?{caught:run.caught,lost:run.lost}:null
     };
@@ -464,7 +556,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const changed=new Set();
     for(const [id,piece] of before){
       const next=after.get(id);
-      if(!next||next.kind!==piece.kind||['x','y','z','r'].some(key=>next[key]!==piece[key]))changed.add(id);
+      if(!next||next.kind!==piece.kind||['x','y','z','r','mirrored'].some(key=>next[key]!==piece[key]))changed.add(id);
     }
     for(const id of after.keys())if(!before.has(id))changed.add(id);
     if(!changed.size||changed.size>40)return;
@@ -527,19 +619,24 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     };
   }
   function selectPiece(id,clientX,clientY){
-    if(playing||tool||multi||brush)return false;
+    if(playing||armed()||multi||brush)return false;
     const piece=map.byId.get(id);
     if(chosen!==id){clearConnection();attachmentIndex=null;}
+    if(piece){
+      if(focusId!==piece.id)focusSample=null;
+      focusId=piece.id;
+      if(tool){tool=null;preview=null;hover=null;}
+    }
     const path=piece&&!parts[piece.kind].brick?parts[piece.kind].points:null;
     if(path&&Number.isFinite(clientX)&&board.cam){
       const at=pointerPosition({clientX,clientY});
       let nearest=Infinity;
-      path.forEach(([x,y,z],index)=>{
-        const [a,b]=rotate(x,y,piece.r);
-        const [px,py]=board.cam.project([piece.x+a,piece.y+b,piece.z+1+z]);
+      path.forEach((point,index)=>{
+        const [px,py]=board.cam.project(worldPoint(piece,point));
         const distance=Math.hypot(px-at.x,py-at.y);
         if(distance<nearest){nearest=distance;attachmentIndex=index;}
       });
+      focusSample=attachmentIndex;
     }
     chosen=piece?.id??null;
     updateUi();requestDraw();
@@ -592,12 +689,51 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     snapSource=null;snapCandidates=[];snapHover=null;snapOwners=null;
   }
 
+  function setFilterEnd(value){
+    filterEnd=value;preview=null;hover=null;touchArmed=false;
+    if(tool?.end!=null)buildPickerTargets();
+    else clearConnection();
+    updateUi();requestDraw();
+  }
+  function chooseBoardEnd(id,portIndex){
+    if(playing||multi||brush)return false;
+    const value=id+':'+portIndex,target=portByKey(value);
+    if(!target?.active)return false;
+    if(snapOwners?.has(value)&&tool?.end!=null&&applyConnection(value))return false;
+    if(armed()&&(!filterEnd||filterEnd===value)&&tool.end===null){
+      const options=toolSnaps(target).filter(option=>option.valid);
+      const plan=options.find(option=>option.piece.r===tool.r)??options[0];
+      if(plan&&commitPlacement(plan))return false;
+    }
+    focusId=id;focusSample=null;
+    if(filterEnd===value){setFilterEnd(null);return false;}
+    if(!armed()&&tool?.end==null)selectPiece(id);
+    setFilterEnd(value);
+    return true;
+  }
+  function buildPickerTargets(){
+    const candidates=[];
+    const entries=filterEnd?[[portByKey(filterEnd)]]:map.ports.values();
+    for(const ports of entries)for(const target of ports){
+      if(!target?.active||connects(target,map))continue;
+      const options=toolSnaps(target).filter(choice=>choice.valid);
+      const plan=options.find(choice=>choice.piece.r===tool.r)??options[0];
+      if(plan)candidates.push({
+        key:endKey(target),at:target.at,plan,owner:target.piece.id,
+        kind:target.piece.kind,index:target.index,ignored:portDisplayState(target,map)==='ignored'
+      });
+    }
+    snapSource={picker:true,index:tool.end};
+    snapCandidates=candidates;snapOwners=new Map(candidates.map(candidate=>[candidate.key,candidate]));
+    snapHover=null;
+  }
   function chooseConnection(id,portIndex){
-    if(playing||tool||multi||brush)return;
+    if(playing||armed()||multi||brush)return;
     if(snapSource?.id===id&&snapSource.index===portIndex){
       cancelConnection();return;
     }
     if(!selectPiece(id))return;
+    filterEnd=null;
     const source=current();
     const own=parts[source.kind].ports[portIndex]&&portFor(source,portIndex);
     if(!own?.active||(!view.showIgnored&&portDisplayState(own,map)==='ignored'))return;
@@ -607,7 +743,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
         if(!target.active||target.piece.id===id)continue;
         const joined=connects(target,map);
         if(joined&&joined.piece.id!==id)continue;
-        const options=snapChoices(source.kind,target)
+        const options=snapChoices(source.kind,target,{mirrored:source.mirrored,mask:source.mask},portIndex)
           .filter(choice=>choice.i===portIndex)
           .map(({piece})=>({...source,x:piece.x,y:piece.y,z:piece.z,r:piece.r}))
           .filter(piece=>[piece.x,piece.y,piece.z].every(n=>Math.abs(n)<=10000)&&!blocked(piece,map,exclude));
@@ -627,12 +763,13 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
 
   function toggleIgnoredEnd(){
-    if(playing||!snapSource)return false;
-    const {id,index}=snapSource,piece=world.pieces.find(item=>item.id===id);
-    if(!piece)return false;
-    const port=portFor(piece,index);
-    const state=portDisplayState(port,map);
+    const target=portByKey(filterEnd);
+    const source=snapSource&&!snapSource.picker?portByKey(snapSource.id+':'+snapSource.index):null;
+    const port=target??source;
+    if(playing||!port)return false;
+    const {piece,index}=port,state=portDisplayState(port,map);
     if(state==='joined'||state==='closed')return false;
+    filterEnd=null;
     edit(()=>{piece.ignoredPorts=(piece.ignoredPorts||0)^(1<<index);});
     notice(state==='ignored'?'End restored.':'End ignored.');
     return true;
@@ -640,23 +777,28 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
 
   function previewConnection(candidateKey){
     const candidate=snapOwners?.get(candidateKey);
-    snapHover=candidate&&(!candidate.ignored||view.showIgnored)?{piece:candidate.proposal,valid:true}:null;
+    snapHover=candidate&&(!candidate.ignored||view.showIgnored)?candidate.plan??{piece:candidate.proposal,valid:true}:null;
     requestDraw();
   }
 
   function applyConnection(candidateKey){
-    if(playing)return;
+    if(playing)return false;
     const candidate=snapOwners?.get(candidateKey),piece=current();
-    if(!candidate||!piece||(candidate.ignored&&!view.showIgnored))return;
+    if(!candidate||(candidate.ignored&&!view.showIgnored))return false;
+    if(candidate.plan)return commitPlacement(candidate.plan);
+    if(!piece)return false;
     const {x,y,z,r}=candidate.proposal;
     edit(()=>{
       Object.assign(piece,{x,y,z,r});
       delete piece.liftParent;
     },true);
+    return true;
   }
 
   function cancelConnection(){
-    if(!snapSource)return false;
+    if(!snapSource&&!filterEnd)return false;
+    filterEnd=null;
+    if(tool)tool.end=null;
     clearConnection();updateUi();requestDraw();
     return true;
   }
@@ -670,15 +812,18 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const visible=board.hit.map(({piece})=>piece);
     const visibleIds=new Set(visible.map(piece=>piece.id));
     const ports=[],seenSites=new Set();
-    for(const piece of tool?[]:selected?[selected]:view.connections?visible:[]){
+    const filterPort=portByKey(filterEnd);
+    const portPieces=tool?.end!=null?[]:filterPort
+      ?[filterPort.piece]:selected?[selected]:view.connections?visible:[];
+    for(const piece of portPieces){
       for(const port of portsFor(piece)){
-        if(!port.active)continue;
+        if(!port.active||(filterPort&&port.index!==filterPort.index))continue;
         const state=portDisplayState(port,map);
         const site=key(...port.at);
         if((state==='ignored'&&!view.showIgnored)||(!selected&&(state==='joined'||seenSites.has(site))))continue;
         const point=portPosition(port.at);
         if(onScreen(point)){
-          ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state});
+          ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state,filter:filterEnd===endKey(port)});
           seenSites.add(site);
         }
       }
@@ -686,19 +831,19 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const targets=availableSnaps().filter(target=>visibleIds.has(target.owner)).map(target=>({
       key:target.key,kind:target.kind,index:target.index,point:portPosition(target.at)
     })).filter(target=>onScreen(target.point));
-    const visual=selected?(effects.pieces.get(selected.id)??selected):preview?.piece;
+    const visual=selected?(effects.pieces.get(selected.id)??selected):null;
     const angle=(visual?.visualRotation??visual?.r??0)*Math.PI/2;
     const definition=visual&&parts[visual.kind];
     const points=definition?.points;
     const middle=points?.[selected&&attachmentIndex!==null?attachmentIndex:Math.floor(points.length/2)]??[0,0,0];
     const anchor=visual&&cam.project([
-      visual.x+middle[0]*Math.cos(angle)-middle[1]*Math.sin(angle),
-      visual.y+middle[0]*Math.sin(angle)+middle[1]*Math.cos(angle),
+      visual.x+middle[0]*Math.cos(angle)-(visual.mirrored?-middle[1]:middle[1])*Math.sin(angle),
+      visual.y+middle[0]*Math.sin(angle)+(visual.mirrored?-middle[1]:middle[1])*Math.cos(angle),
       visual.z+1+middle[2]+.13
     ]);
     return {
-      width:board.width,height:board.height, selected, anchor, tool, canPlace:!!preview?.valid,
-      ports,targets, active:snapSource?portPosition(snapSource.at):null, source:snapSource,
+      width:board.width,height:board.height,selected,anchor,tool,
+      ports,targets, filterEnd, source:snapSource?.picker?null:snapSource,
       dragging:!!pieceDrag?.moved||!!dragPlan, onScreen:anchor?onScreen(anchor):false
     };
   }
@@ -712,8 +857,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function batchPieces(){return [...batch].map(id=>map.byId.get(id)).filter(Boolean);}
   function selectBatch(id){
     if(id==null){batch.clear();}
-    else if(batch.has(id))batch.delete(id);
-    else if(map.byId.has(id))batch.add(id);
+    else if(map.byId.has(id)){
+      focusId=id;focusSample=null;
+      if(batch.has(id))batch.delete(id);
+      else batch.add(id);
+    }
     updateUi();requestDraw();
   }
   function canTransform(pieces,exclude=batch){
@@ -807,7 +955,10 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const n=Math.max(1,Math.ceil(Math.hypot(at.x-last.x,at.y-last.y)/12));
     for(let i=1;i<=n;i++){
       const hit=board.at(last.x+(at.x-last.x)*i/n,last.y+(at.y-last.y)*i/n);
-      if(hit&&hit.color!==brush)stroke.ids.add(hit.id);
+      if(hit){
+        focusId=hit.id;focusSample=null;
+        if(hit.color!==brush)stroke.ids.add(hit.id);
+      }
     }
     stroke.point=at;requestDraw();
   }
@@ -816,7 +967,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(commit&&ids.size)edit(()=>{for(const id of ids){const part=map.byId.get(id);if(part)part.color=brush;}});
     requestDraw();
   }
-  function turn(direction){setCamera(()=>{view.rotation=rotation(view.rotation+direction);});}
+  function turn(direction){setCamera(()=>{view.rotation=rotation(view.rotation+direction);},true);}
 
   function previewHeight(steps){
     const piece=current();
@@ -850,6 +1001,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     }
     view[name]=value;
     if(name==='showIgnored'&&!value){
+      if(filterEnd&&portDisplayState(portByKey(filterEnd),map)==='ignored')setFilterEnd(null);
       if(snapSource?.state==='ignored')clearConnection();
       else snapHover=null;
     }
@@ -867,9 +1019,10 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const piece=world.pieces.find(piece=>piece.id===id);
     if(!piece)return undefined;
     const type=parts[piece.kind].type;
-    if(field==='count'&&type==='starter')value=clamp(Math.round(value)||1,1,120);
+    if(field==='count'&&isSource(piece.kind))value=clamp(Math.round(value)||1,1,120);
     else if(field==='mask'&&type==='fall'||field==='exits'&&type==='redirect')value=value&15;
     else if(field==='ccw'&&type==='redirect')value=!!value;
+    else if(field==='dropDirection'&&type==='drop')value=clamp(Math.round(value)||0,-1,3);
     else return undefined;
     if(piece[field]!==value)edit(()=>{piece[field]=value;});
     return piece[field];
@@ -881,7 +1034,6 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       select:()=>{world.set=index;},
       name:()=>{set.name=index.trim().slice(0,35);},
       color:()=>{marble.color=value;},
-      effect:()=>{marble.effect=value;},
       addMarble:()=>{set.marbles.push({color:colors[(set.marbles.length*3+5)%colors.length],effect:'plain'});},
       deleteMarble:()=>{set.marbles.splice(index,1);},
       addSet:()=>{world.sets.push({name:'Custom set '+(world.sets.length+1),marbles:clone(set.marbles)});world.set=world.sets.length-1;},
@@ -891,7 +1043,6 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       select:Number.isInteger(index)&&!!world.sets[index]&&index!==world.set,
       name:typeof index==='string'&&!!index.trim(),
       color:!!marble&&typeof value==='string'&&/^#[\da-f]{6}$/i.test(value),
-      effect:!!marble&&effects.includes(value),
       addMarble:set.marbles.length<32,
       deleteMarble:!!marble&&set.marbles.length>1,
       addSet:world.sets.length<64,
@@ -901,7 +1052,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   function changeWorld(replacement,name){
     if(playing)return false;
-    animations.clear();portFlash=null;
+    animations.clear();portFlash=null;focusId=null;focusSample=null;
     selectHand();
     edit(()=>{world=replacement;title=name;});
     fit();
@@ -925,17 +1076,17 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   return {
     start,state,storeWorld,undo,redo,selectHand,selectTool,place,rotatePart,remove,movePart,
-    previewHeight,finishHeight,runAction,zoom,fit,setLayer,setViewOption,
+    mirrorPart,repeatPiece,previewHeight,finishHeight,runAction,zoom,fit,setLayer,setViewOption,
     setSpaceHeld:value=>{spaceHeld=value;},
     resize:()=>{board.size();requestDraw();},
     resetRun:()=>{clearRun();updateUi();requestDraw();},
     turnCamera:turn,
     toggleTop:()=>setCamera(()=>{view.top=!view.top;}),
     fadeAbove:()=>setViewOption('above',view.above==='transparent'?previousAbove:'transparent'),
-    pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,toolAt,leaveTool,changeToolVariant,
+    pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,toolAt,leaveTool,changeToolVariant,setToolArmed,chooseToolEnd,catalogueFits,
     toggleMulti,rotateBatch,deleteBatch,colorBatch,startCopy,setBrush,
     beginPieceDrag,movePieceDrag,finishPieceDrag,
-    chooseConnection,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
+    chooseBoardEnd,clearFilter:()=>setFilterEnd(null),chooseConnection,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
     paint,configure,changeSets,save,openSaved,
     setTheme:theme=>{if(['clouds','construction','laser'].includes(theme)&&theme!==world.theme)edit(()=>{world.theme=theme;});},
     rename:name=>{if(typeof name==='string'&&name.trim()&&name.trim()!==title)edit(()=>{title=name.trim().slice(0,60);});},

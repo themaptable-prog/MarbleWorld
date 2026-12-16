@@ -4,9 +4,9 @@ export const colors = [
 ];
 export const MARBLE_RADIUS = .315;
 export const MAX_PARTS=20000;
-const marbleSpacing = MARBLE_RADIUS * 2 + .025;
+const marbleSpacing = MARBLE_RADIUS * 2;
+const contactCell=(x,y,z)=>[x,y,z].map(value=>Math.floor(value/marbleSpacing));
 export const effects = ['plain','galaxy','trail','confetti','puff'];
-export const names = {plain:'Classic',galaxy:'Mini galaxy',trail:'Light trail',confetti:'Confetti',puff:'Fart puff'};
 const sideNames = ['West','North','East','South'];
 export { sideNames };
 export const edges = [[-.5,0,0],[0,-.5,0],[.5,0,0],[0,.5,0]];
@@ -68,6 +68,7 @@ export const parts = {
   rampUR:track('Ramp U-turn R','Drops 1 level',colors[9],descent(uturn(2)),0,0,bothLevels(turnCells(2))),
   rampU3:track('Ramp U-turn ×3','Long downhill return',colors[9],descent(uturn(3)),0,0,bothLevels(turnCells(3))),
   starter:{...brick('Marble starter','Gravity feed',colors[1],'starter',[p(east,2)],starterPoints),group:'special'},
+  dropPoint:{...brick('Marble drop point','Drops into open air',colors[0],'drop',[],[]),group:'special'},
   catch:{...brick('Catch bowl','Collects marbles',colors[12],'catch',[p(west,0)],catchPoints),group:'special'}
 };
 parts.down.group='special';
@@ -91,21 +92,24 @@ export function screenHeading(heading,view){
   const vector=view.top?[x,y]:[(x-y)*.866,(x+y)*.465];
   return {vector,angle:Math.atan2(vector[1],vector[0])};
 }
+export const headingFor=(piece,heading)=>rotation((piece.mirrored?-heading:heading)+piece.r);
+export const isSource=kind=>['starter','drop'].includes(parts[kind].type);
+export const canReplicate=kind=>['brickStraight','straight1','straight2','straight3','ramp1','ramp2'].includes(kind);
 export const worldPoint = (piece,point)=>{
-  const [x,y]=rotate(point[0],point[1],piece.r);
+  const [x,y]=rotate(point[0],piece.mirrored?-point[1]:point[1],piece.r);
   return [piece.x+x,piece.y+y,piece.z+1+point[2]];
 };
 export const key = (x,y,z)=>[x,y,z].map(v=>Math.round(v*1000)/1000).join(',');
 export const cellsFor = piece=>parts[piece.kind].cells.map(([x,y,z])=>{
-  const [u,v]=rotate(x,y,piece.r);return [u+piece.x,v+piece.y,z+piece.z];
+  const [u,v]=rotate(x,piece.mirrored?-y:y,piece.r);return [u+piece.x,v+piece.y,z+piece.z];
 });
 export const active = (piece,index)=>parts[piece.kind].type!=='fall'||!!(piece.mask&(1<<index));
 export const portFor = (piece,index)=>{
   const port=parts[piece.kind].ports[index];
-  return {piece,index,at:worldPoint(piece,port.v),heading:rotation(port.heading+piece.r),active:active(piece,index)};
+  return {piece,index,at:worldPoint(piece,port.v),heading:headingFor(piece,port.heading),active:active(piece,index)};
 };
 export const portsFor = piece=>parts[piece.kind].ports.map((_,i)=>portFor(piece,i));
-export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16});
+export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16,mirrored:false,dropDirection:-1});
 export const pieceColor=(world,piece)=>piece.color || world.palette[piece.kind] || parts[piece.kind].color;
 export function indexes(pieces) {
   const cells=new Map(), ports=new Map(), columns=new Map(), byId=new Map();
@@ -153,20 +157,31 @@ export function portDisplayState(port,index){
 export function blocked(piece,index,exclude=new Set()){
   return cellsFor(piece).some(cell=>index.cells.has(key(...cell))&&!exclude.has(index.cells.get(key(...cell)).id));
 }
-export function snapChoices(kind, target) {
+export function snapChoices(kind,target,variant={},endIndex=null) {
   const choices=[];
   for(let r=0;r<4;r++){
     for(let i=0;i<parts[kind].ports.length;i++){
+      if(endIndex!==null&&i!==endIndex)continue;
       const port=parts[kind].ports[i];
-      if(rotation(port.heading+r+2)!==target.heading)continue;
-      const [x,y]=rotate(port.v[0],port.v[1],r);
-      const pos=[target.at[0]-x,target.at[1]-y,target.at[2]-1-port.v[2]].map(Math.round);
-      const piece=makePiece('preview',kind,...pos,r);
-      const candidate=portFor(piece,i);
-      if(key(...candidate.at)===key(...target.at))choices.push({piece,i});
+      const piece={...makePiece('preview',kind,0,0,0,r),...variant,r};
+      if(!active(piece,i)||rotation(headingFor(piece,port.heading)+2)!==target.heading)continue;
+      const [x,y,z]=worldPoint(piece,port.v);
+      [piece.x,piece.y,piece.z]=target.at.map((value,axis)=>Math.round(value-[x,y,z][axis]));
+      if(key(...portFor(piece,i).at)===key(...target.at))choices.push({piece,i});
     }
   }
   return choices;
+}
+
+export function replicateAlong(piece,endIndex,count){
+  const from=portFor(piece,1-endIndex).at,to=portFor(piece,endIndex).at;
+  return Array.from({length:count},(_,i)=>({
+    ...piece,id:'repeat-'+i,
+    x:Math.round(piece.x+(to[0]-from[0])*(i+1)),
+    y:Math.round(piece.y+(to[1]-from[1])*(i+1)),
+    z:Math.round(piece.z+(to[2]-from[2])*(i+1)),
+    liftParent:undefined
+  }));
 }
 export function starterWorld(blank=false){
   const world={pieces:[],palette:{},sets:clone(stockSets),set:0,theme:'clouds',next:1};
@@ -209,6 +224,8 @@ export function parseWorld(value) {
     if(Number.isInteger(data.ignoredPorts))piece.ignoredPorts=data.ignoredPorts&((1<<parts[piece.kind].ports.length)-1);
     if(Number.isInteger(data.exits))piece.exits=data.exits&15;
     if(data.ccw===true)piece.ccw=true;
+    if(data.mirrored===true)piece.mirrored=true;
+    if(Number.isInteger(data.dropDirection)&&data.dropDirection>=-1&&data.dropDirection<4)piece.dropDirection=data.dropDirection;
     if(Number.isInteger(data.count))piece.count=clamp(data.count,1,120);
     if(Number.isSafeInteger(data.liftParent)&&data.liftParent>0)piece.liftParent=data.liftParent;
     for(const position of cellsFor(piece)){
@@ -268,12 +285,12 @@ function landingRoutes(piece){
 export class Run {
   constructor(world,index){
     this.world=world;this.index=index;this.balls=[];this.redirects=new Map();this.caught=0;this.lost=0;this.released=0;
-    this.starters=world.pieces.filter(p=>p.kind==='starter').map(piece=>({piece,remaining:piece.count,wait:.1}));
+    this.starters=world.pieces.filter(p=>isSource(p.kind)).map(piece=>({piece,remaining:piece.count,wait:.1}));
     this.remaining=this.starters.reduce((sum,s)=>sum+s.remaining,0);
     this.landings=new Map();
     this.bottom=Math.min(0,...world.pieces.map(p=>p.z))-6;
     for(const piece of world.pieces){
-      if(piece.kind==='starter')continue;
+      if(isSource(piece.kind))continue;
       for(const position of landingRoutes(piece)){
         const k=key(Math.round(position[0]),Math.round(position[1]),0);
         if(!this.landings.has(k))this.landings.set(k,[]);
@@ -305,73 +322,83 @@ export class Run {
     ball.mode='fall';ball.vx=dx*2*horizontal;ball.vy=dy*2*horizontal;ball.vz=0;ball.from=ball.piece.id;
     ball.pos=[...ball.pos];ball.pos[0]+=dx*.035;ball.pos[1]+=dy*.035;
   }
-  finishRoute(ball){
+  finishRoute(ball,backward=false){
+    if(backward){
+      const port=ball.entry===undefined?null:portFor(ball.piece,ball.entry);
+      const next=port&&connects(port,this.index);
+      if(next)this.enter(ball,next.piece,next.index,-ball.velocity*.92);
+      else if(port&&portState(port,this.index)==='open')this.fall(ball,-ball.velocity,port);
+      else {ball.mode='stopped';ball.velocity=0;}
+      return;
+    }
     const {piece}=ball;
     const type=parts[piece.kind].type;
     if(type==='catch'){ball.mode='caught';ball.time=.65;this.caught++;return;}
     if(type==='fall'){this.fall(ball,0);return;}
     if(type==='redirect'&&ball.exit===undefined){ball.mode='stopped';return;}
     if(type==='dead'&&ball.exit===undefined){
-      this.fall(ball,ball.velocity,{heading:rotation(piece.r+2)});
+      this.fall(ball,ball.velocity,{heading:headingFor(piece,2)});
       return;
     }
     const port=portFor(piece,ball.exit);
     const next=ball.next;
     if(next)this.enter(ball,next.piece,next.index,ball.velocity*.98);
-    else if(portState(port,this.index)==='blocked')ball.mode='stopped';
+    else if(portState(port,this.index)==='blocked'){ball.mode='stopped';ball.velocity=0;}
     else this.fall(ball,ball.velocity,port);
   }
-  update(delta){
-    for(const source of this.starters){
-      if(!source.remaining)continue;
-      if(this.balls.some(ball=>ball.mode==='stopped'&&ball.piece.id===source.piece.id&&ball.at<marbleSpacing)){
-        this.remaining-=source.remaining;source.remaining=0;continue;
+  release(source,contacts){
+    const {piece}=source,dropping=parts[piece.kind].type==='drop';
+    const origin=worldPoint(piece,dropping?[0,0,-.10]:starterPoints[0]);
+    const obstruction=nearbyBalls(contacts,origin).find(ball=>length3(ball.pos,origin)<marbleSpacing+.025);
+    if(obstruction){
+      if(obstruction.mode==='stopped'&&obstruction.piece.id===piece.id){
+        this.remaining-=source.remaining;source.remaining=0;
       }
-      source.wait-=delta;
-      if(source.wait>0)continue;
-      if(this.balls.some(ball=>ball.mode==='route'&&ball.piece.id===source.piece.id&&ball.at<marbleSpacing))continue;
-      const look=this.marbleSet[this.released%this.marbleSet.length];
-      const ball={...look,order:this.released++,trail:[],trailTime:0};
-      this.enter(ball,source.piece,undefined,.88);
-      this.balls.push(ball);source.remaining--;this.remaining--;source.wait=.40;
+      return;
+    }
+    const {color}=this.marbleSet[this.released%this.marbleSet.length];
+    const ball={color,order:this.released++};
+    if(dropping){
+      const [dx,dy]=piece.dropDirection<0?[0,0]:edges[headingFor(piece,piece.dropDirection)];
+      Object.assign(ball,{mode:'fall',piece,from:piece.id,pos:origin,vx:dx*2.2,vy:dy*2.2,vz:-.5});
+    }else this.enter(ball,piece,undefined,.88);
+    this.balls.push(ball);indexBall(contacts,ball);
+    source.remaining--;this.remaining--;source.wait=.40;
+  }
+  update(delta){
+    if(delta<=0)return;
+    if(this.remaining){
+      const contacts=new Map();
+      for(const ball of this.balls)if(ball.mode!=='caught')indexBall(contacts,ball);
+      for(const source of this.starters){
+        if(!source.remaining)continue;
+        source.wait-=delta;
+        if(source.wait<=0)this.release(source,contacts);
+      }
     }
     for(const ball of this.balls){
-      if(ball.effect==='trail'){
-        ball.trailTime+=delta;
-        if(ball.trailTime>.027){ball.trailTime=0;ball.trail.push(ball.pos);if(ball.trail.length>14)ball.trail.shift();}
-      }
       if(ball.mode==='caught'){ball.time-=delta;continue;}
       if(ball.mode==='route'){
-        const previous=sample(ball.route,ball.at);
-        const ahead=sample(ball.route,ball.at+.035);
-        const slope=(previous[2]-ahead[2])/(length3(previous,ahead)||1);
+        const tangent=routeTangent(ball);
         const type=parts[ball.piece.kind].type;
-        ball.velocity=clamp(ball.velocity+(slope*9.8-.10-ball.velocity*(type==='route'?.085:.065))*delta,0,6.5);
-        if((type==='dead'&&ball.entry!==undefined&&ball.velocity<.025)||
-          (ball.velocity===0&&!['catch','redirect','fall'].includes(type))){
-          ball.mode='stopped';continue;
+        const guided=['catch','redirect','fall'].includes(type);
+        const drag=.10*Math.sign(ball.velocity)+ball.velocity*(type==='route'?.085:.065);
+        const speed=ball.velocity+(-tangent[2]*9.8-drag)*delta;
+        ball.velocity=clamp(speed,-6.5,6.5);
+        if(type==='dead'&&ball.entry!==undefined&&speed<.025&&speed>-.035){
+          ball.mode='stopped';ball.velocity=0;continue;
         }
-        if(type==='catch'||type==='redirect'||type==='fall')ball.velocity=Math.max(.46,ball.velocity);
-        const proposed=ball.at+ball.velocity*delta;
-        let limit=proposed, leading;
-        for(const other of this.balls){
-          if(other===ball||!['route','stopped'].includes(other.mode))continue;
-          const same=other.piece.id===ball.piece.id&&other.entry===ball.entry;
-          const following=other.piece.id===ball.next?.piece.id&&other.entry===ball.next.index;
-          if(!same&&!following)continue;
-          const distance=same?other.at:ball.route.length+other.at;
-          if(distance<ball.at-.0001||(same&&distance===ball.at&&other.order>ball.order))continue;
-          if(distance-marbleSpacing<limit){limit=distance-marbleSpacing;leading=other;}
+        if(guided&&ball.velocity>=0)ball.velocity=Math.max(.46,ball.velocity);
+        if(!guided&&Math.abs(ball.velocity)<.015&&Math.abs(tangent[2])<.015){
+          ball.mode='stopped';ball.velocity=0;continue;
         }
-        if(leading){
-          ball.velocity=Math.min(ball.velocity,leading.velocity);
-          if(leading.mode==='stopped'&&limit<=ball.at+.001){ball.mode='stopped';ball.velocity=0;continue;}
-        }
-        ball.at=Math.max(ball.at,limit);ball.pos=sample(ball.route,ball.at);
-        if(ball.at>=ball.route.length-.0001)this.finishRoute(ball);
+        ball.at=clamp(ball.at+ball.velocity*delta,0,ball.route.length);
+        ball.pos=sample(ball.route,ball.at);
+        if(ball.velocity>0&&ball.at>=ball.route.length-.0001)this.finishRoute(ball);
+        if(ball.velocity<0&&ball.at<=.0001)this.finishRoute(ball,true);
       }else if(ball.mode==='fall'){
         const prevZ=ball.pos[2];
-        ball.vz-=9.8*delta;
+        ball.vz=Math.max(-24,ball.vz-9.8*delta);
         ball.pos=[ball.pos[0]+ball.vx*delta,ball.pos[1]+ball.vy*delta,ball.pos[2]+ball.vz*delta];
         const [x,y,z]=ball.pos;
         const candidates=this.landings.get(key(Math.round(x),Math.round(y),0))??[];
@@ -401,5 +428,103 @@ export class Run {
       }
     }
     this.balls=this.balls.filter(ball=>ball.mode!=='lost'&&(ball.mode!=='caught'||ball.time>0));
+    collideBalls(this.balls);
   }
+}
+
+function routeTangent(ball){
+  const a=sample(ball.route,ball.at-.023),b=sample(ball.route,ball.at+.023);
+  const length=length3(a,b)||1;
+  return b.map((value,i)=>(value-a[i])/length);
+}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function indexBall(grid,ball){
+  const key=contactCell(...ball.pos).join(',');
+  if(!grid.has(key))grid.set(key,[]);
+  grid.get(key).push(ball);
+}
+function nearbyBalls(grid,point){
+  const low=contactCell(...point.map(value=>value-marbleSpacing-.025));
+  const high=contactCell(...point.map(value=>value+marbleSpacing+.025));
+  const result=[];
+  for(let z=low[2];z<=high[2];z++){
+    for(let y=low[1];y<=high[1];y++){
+      for(let x=low[0];x<=high[0];x++){
+        const cell=grid.get(x+','+y+','+z);
+        if(cell)result.push(...cell);
+      }
+    }
+  }
+  return result;
+}
+function contactMotion(ball,normal){
+  const falling=ball.mode==='fall';
+  const tangent=falling?normal:routeTangent(ball);
+  const projection=dot(tangent,normal);
+  const speed=falling?dot([ball.vx,ball.vy,ball.vz],normal):ball.velocity*projection;
+  const atBoundary=!falling&&((projection<0&&ball.at<=.0001)||(projection>0&&ball.at>=ball.route.length-.0001));
+  return {
+    speed,mobility:atBoundary?0:projection*projection,
+    apply(separation,impulse){
+      if(falling){
+        ball.pos=ball.pos.map((value,i)=>value+normal[i]*separation);
+        ball.vx+=normal[0]*impulse;ball.vy+=normal[1]*impulse;ball.vz+=normal[2]*impulse;
+      }else if(!atBoundary){
+        ball.at=clamp(ball.at+projection*separation,0,ball.route.length);
+        ball.pos=sample(ball.route,ball.at);
+        ball.velocity=clamp(ball.velocity+projection*impulse,-6.5,6.5);
+        if(Math.abs(ball.velocity)>.025)ball.mode='route';
+      }
+    }
+  };
+}
+function collideBalls(balls){
+  const moving=balls.filter(ball=>ball.mode!=='caught');
+  if(moving.length<2)return;
+  for(let pass=0;pass<3;pass++){
+    const grid=new Map();
+    let changed=false;
+    for(const ball of moving){
+      for(const other of nearbyBalls(grid,ball.pos)){
+        const distance=length3(other.pos,ball.pos);
+        if(distance>=marbleSpacing-.002)continue;
+        const normal=distance>.00001?ball.pos.map((value,i)=>(value-other.pos[i])/distance)
+          :ball.mode==='fall'?[1,0,0]:routeTangent(ball);
+        const a=contactMotion(ball,normal),b=contactMotion(other,normal.map(n=>-n));
+        const mobility=a.mobility+b.mobility;
+        if(mobility<.04)continue;
+        const separate=Math.min(.34,(marbleSpacing-distance-.002)/mobility);
+        const approach=a.speed+b.speed;
+        const impulse=approach<0?Math.min(9,-approach*(approach<-.35?1.27:1)/mobility):0;
+        a.apply(separate,impulse);b.apply(separate,impulse);changed=true;
+      }
+      indexBall(grid,ball);
+    }
+    if(!changed)break;
+  }
+}
+
+// The two renderers share the marks for configured exits and drop direction.
+export function routingMarks(kind,exits,ccw,dropDirection){
+  const arrow=(x,y,dx,dy,size)=>[
+    [x+dx*size,y+dy*size],
+    [x-dx*size*.7-dy*size*.67,y-dy*size*.7+dx*size*.67],
+    [x-dx*size*.7+dy*size*.67,y-dy*size*.7-dx*size*.67]
+  ];
+  if(kind==='dropPoint'){
+    if(dropDirection<0)return [];
+    const [x,y]=edges[dropDirection];
+    return [arrow(x*.82,y*.82,x*2,y*2,.09)];
+  }
+  const marks=edges.flatMap(([x,y],i)=>exits&(1<<i)?[arrow(x*.88,y*.88,x*2,y*2,.082)]:[]);
+  const direction=ccw?-1:1,radius=.17;
+  const sweep=Array.from({length:13},(_,i)=>{
+    const angle=-Math.PI*.75+direction*(i/12)*Math.PI*1.30;
+    return [Math.cos(angle),Math.sin(angle)];
+  });
+  const band=radius=>sweep.map(([x,y])=>[x*radius,y*radius]);
+  const [x,y]=sweep.at(-1);
+  marks.push([...band(radius+.014),...band(radius-.014).reverse()]);
+  marks.push(arrow(x*radius,y*radius,-y*direction,x*direction,.055));
+  return marks;
 }

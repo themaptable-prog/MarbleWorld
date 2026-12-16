@@ -1,11 +1,11 @@
-import {parts,rotation,sideNames,screenHeading} from './world.js';
+import {parts,headingFor,sideNames,screenHeading,isSource,canReplicate} from './world.js';
 import {createMarkingMenu,HOLD_DELAY} from './marking-menu.js';
 
 const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const step=(dy)=>clamp(Math.round(-dy/26),-32,32);
 
-export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,notice,reserved=()=>[]}){
+export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,repeat,showParts,hideParts,rotateDirection,rememberRotate,reserved=()=>[]}){
   const overlay=document.createElement('div');
   overlay.className='build-controls';
   scene.append(overlay);
@@ -23,6 +23,14 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
   ignore.type='button';ignore.className='button ignore-end';ignore.hidden=true;
   ignore.addEventListener('click',()=>game.toggleIgnoredEnd());
   overlay.append(ignore);
+  const moveEnd=document.createElement('button');
+  moveEnd.type='button';moveEnd.className='button move-end';moveEnd.hidden=true;
+  moveEnd.innerHTML=icon('connections')+'<span>Move by end</span>';
+  moveEnd.addEventListener('click',()=>{
+    const end=frame.ports.find(port=>port.filter);
+    if(end)game.chooseConnection(end.id,end.index);
+  });
+  overlay.append(moveEnd);
   const endpointNodes=new Map();
   const forwarded=new Set();
   let frame,session=null,cluster=null,gripKey='',dragHeight=0,obstacles=[];
@@ -38,7 +46,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
   function options(piece){
     const type=parts[piece.kind].type;
     const change=(id,label,iconName,run,pressed)=>({id,label,icon:iconName,run,pressed});
-    if(type==='starter'){
+    if(isSource(piece.kind)){
       return [
         change('less','Fewer','minus',()=>game.configure(piece.id,'count',piece.count-1)),
         change('more','More','plus',()=>game.configure(piece.id,'count',piece.count+1)),
@@ -47,7 +55,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     }
     const field=type==='fall'?'mask':'exits';
     const sides=()=>parts[piece.kind].ports.map(({heading},index)=>{
-      const direction=rotation(heading+piece.r);
+      const direction=headingFor(piece,heading);
       const {angle}=screenHeading(direction,game.state().view);
       const toggle=change('side'+index,sideNames[direction],'heading',
         ()=>game.configure(piece.id,field,piece[field]^(1<<index)),!!(piece[field]&(1<<index)));
@@ -56,24 +64,32 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     if(type==='fall')return sides();
     return [
       {id:'exits',label:'Exits',icon:'connections',children:sides},
-      change('sequence',piece.ccw?'Anti-CW':'Clockwise',piece.ccw?'turnLeft':'turnRight',()=>game.configure(piece.id,'ccw',!piece.ccw),piece.ccw)
+      change('sequence',piece.ccw!==piece.mirrored?'Counterclockwise':'Clockwise',piece.ccw!==piece.mirrored?'turnLeft':'turnRight',
+        ()=>game.configure(piece.id,'ccw',!piece.ccw),piece.ccw!==piece.mirrored)
     ];
   }
 
   function actions(){
-    const {selected:piece,tool,canPlace}=game.state();
+    const {selected:piece}=game.state();
     const action=(id,label,iconName,run,effect)=>({id,label,icon:iconName,run,effect});
-    const rotate=action('rotate','Rotate','turnRight',()=>game.rotatePart(),'rotate');
-    if(tool){
-      return [rotate,...(canPlace?[action('place','Place','check',game.place)]:[]),action('cancel','Cancel','close',game.selectHand)];
-    }
     if(!piece)return [];
+    const turn=direction=>{rememberRotate(direction);game.rotatePart(direction);};
+    const direction=rotateDirection();
+    const rotate={
+      ...action('rotate','Rotate',direction>0?'turnRight':'turnLeft',()=>turn(direction),'rotate'),
+      title:'Rotate '+(direction>0?'clockwise':'counterclockwise'),expandLabel:'Rotation choices',
+      children:()=>[
+        {...action('clockwise','Clockwise','turnRight',()=>turn(1),'rotate'),pressed:direction===1,closeBranch:true},
+        {...action('counterclockwise','Counterclockwise','turnLeft',()=>turn(-1),'rotate'),pressed:direction===-1,closeBranch:true}
+      ]
+    };
     const height={
       id:'height',label:'Height',icon:'move',effect:'height',
-      title:'Height. Drag up or down, or tap for Raise and Lower.',
+      title:canReplicate(piece.kind)?'Height. Drag to move up or down, or tap for more actions.':'Height. Drag up or down, or tap for Raise and Lower.',
       children:()=>[
         action('raise','Raise','up',()=>game.movePart(1),'height'),
-        action('lower','Lower','down',()=>game.movePart(-1),'height')
+        action('lower','Lower','down',()=>game.movePart(-1),'height'),
+        ...(canReplicate(piece.kind)?[{...action('repeat','Replicate','copy',()=>repeat(piece.id)),title:'Replicate along'}]:[])
       ],
       handle:{
         start:()=>{dragHeight=0;},
@@ -81,19 +97,13 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
         finish:commit=>game.finishHeight(commit?dragHeight:0)
       }
     };
-    const move={
-      ...action('move','Move','grip',()=>notice('Drag the piece across its current layer.'),'move'),
-      title:'Move. Drag to slide this piece along its layer.',
-      handle:{
-        start:(x,y)=>game.beginPieceDrag(piece.id,x,y),
-        move:game.movePieceDrag,finish:game.finishPieceDrag
-      }
-    };
-    const list=[rotate,height,move,action('colour','Colour','paint',()=>paint(piece.kind,piece.id))];
-    if(['starter','fall','redirect'].includes(parts[piece.kind].type)){
+    const list=[rotate,height,
+      {...action('mirror','Mirror','mirror',game.mirrorPart),pressed:piece.mirrored},
+      action('colour','Colour','paint',()=>paint(piece.kind,piece.id))];
+    if(isSource(piece.kind)||['fall','redirect'].includes(parts[piece.kind].type)){
       list.push({id:'options',label:'Options',icon:'tune',children:()=>options(game.state().selected??piece)});
     }
-    list.push({...action('delete','Delete','trash',game.remove),danger:true});
+    list.push({...action('delete','Delete','trash',game.remove),danger:true,confirm:true});
     return list;
   }
 
@@ -146,12 +156,12 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
             cluster=key;
             endpointWeb.open({id:key,anchor:point,bounds:{top:88,bottom:48},actions:()=>group.map(target=>({
               id:target.targetKey,label:'End '+(target.index+1),preview:active=>game.previewConnection(active?target.targetKey:null),title:'Snap to '+parts[target.kind].label+', end '+(target.index+1),icon:'connections',
-              run:()=>{endpointWeb.close();cluster=null;game.applyConnection(target.targetKey);}
+              run:()=>{endpointWeb.close();cluster=null;if(game.applyConnection(target.targetKey))hideParts();}
             }))});
           }else if(item.source){
-            endpointWeb.close();cluster=null;game.chooseConnection(item.id,item.index);
+            endpointWeb.close();cluster=null;if(game.chooseBoardEnd(item.id,item.index))showParts();
           }else{
-            endpointWeb.close();cluster=null;game.applyConnection(item.targetKey);
+            endpointWeb.close();cluster=null;if(game.applyConnection(item.targetKey))hideParts();
           }
         });
         button.addEventListener('pointerenter',()=>{if(node.group.length===1&&!node.item.source)game.previewConnection(node.item.targetKey);});
@@ -162,7 +172,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
       }
       Object.assign(node,{item,group,point});
       const {button,line}=node;
-      const state=item.source?(active?'chosen':item.state):'available';
+      const state=item.source?(active||item.filter?'chosen':item.state):'available';
       const label=multiple?group.length+' compatible connections':(item.source?'Connection on ':'Snap to ')+parts[item.kind].label+', end '+(item.index+1);
       button.setAttribute('aria-label',label);button.title=label;
       if(button.dataset.state!==state||button.dataset.count!==String(group.length)){
@@ -185,29 +195,31 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     frame=next;obstacles=reserved();
     const positions=drawPorts();
     const end=frame.source;
-    const canIgnore=end?.state==='open'||end?.state==='blocked'||end?.state==='ignored';
-    const currentEnd=frame.ports.find(port=>port.id===end?.id&&port.index===end?.index);
-    ignore.hidden=!canIgnore||!currentEnd;
-    if(!ignore.hidden){
-      const label=end.state==='ignored'?'Restore end':'Ignore end';
+    const filtered=frame.ports.find(port=>port.filter);
+    const currentEnd=filtered??frame.ports.find(port=>port.id===end?.id&&port.index===end?.index);
+    const canIgnore=['open','blocked','ignored'].includes(currentEnd?.state);
+    ignore.hidden=!canIgnore;
+    moveEnd.hidden=!filtered||!!frame.tool?.armed;
+    if(canIgnore){
+      const label=currentEnd.state==='ignored'?'Restore end':'Ignore end';
       if(ignore.dataset.label!==label){
         ignore.dataset.label=label;
-        ignore.innerHTML=icon(end.state==='ignored'?'eye':'eyeOff')+'<span>'+label+'</span>';
+        ignore.innerHTML=icon(currentEnd.state==='ignored'?'eye':'eyeOff')+'<span>'+label+'</span>';
       }
       const point=spread([currentEnd.point[0],currentEnd.point[1]-57],positions,116);
-      position(ignore,point);
+      position(ignore,point);positions.push(point);
     }
-    if(!frame.onScreen||frame.source){
+    if(!moveEnd.hidden)position(moveEnd,spread([filtered.point[0],filtered.point[1]+57],positions,126));
+    if(!frame.onScreen||frame.source||frame.filterEnd||frame.tool?.armed){
       grip.hidden=true;web.close();return;
     }
-    const {selected,tool,canPlace,anchor}=frame;
-    const id=tool?'placing-'+tool.kind:'piece-'+selected.id;
+    const {selected,anchor}=frame;
+    const id='piece-'+selected.id;
     if(gripKey!==id){
-      gripKey=id;grip.innerHTML=icon(tool?'check':'grip')+'<span class="grip-ring" aria-hidden="true"></span>';
+      gripKey=id;grip.innerHTML=icon('grip')+'<span class="grip-ring" aria-hidden="true"></span>';
     }
-    grip.hidden=false;grip.classList.toggle('grip-placing',!!tool);
-    grip.disabled=!!tool&&!canPlace;
-    grip.setAttribute('aria-label',tool?'Place the preview':'Move '+parts[selected.kind].label+'. Drag to move or hold and slide for actions.');
+    grip.hidden=false;
+    grip.setAttribute('aria-label','Move '+parts[selected.kind].label+'. Drag to move or hold and slide for actions.');
     position(grip,anchor);
     overlay.classList.toggle('object-moving',frame.dragging);
     web.open({id,anchor,actions,bounds:{top:88,bottom:69,obstacles},avoid:positions.filter(point=>near(point,anchor)>1)});
@@ -219,7 +231,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
 
   function begin(event,fromGrip=false){
     if(event.button>2)return;
-    if(fromGrip&&game.state().tool)return;
+    if(fromGrip&&game.state().tool?.armed)return;
     const surface=event.currentTarget;
     surface.setPointerCapture(event.pointerId);
     if(session){
@@ -229,7 +241,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     }
     const {playing,tool,multi,brush,selected,panModifier}=game.state();
     const id=fromGrip?selected?.id:game.pickAt(event.clientX,event.clientY);
-    if(playing||tool||multi||brush||forwarded.size||event.button!==0||panModifier||event.shiftKey||event.altKey||!id){
+    if(playing||tool?.armed||multi||brush||forwarded.size||event.button!==0||panModifier||event.shiftKey||event.altKey||!id){
       forward(event);return;
     }
     const track={down:event,id,moving:false,held:false,x:event.clientX,y:event.clientY,fromGrip};
@@ -274,11 +286,10 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,n
     surface.addEventListener('lostpointercapture',end);
   }
   grip.addEventListener('click',()=>{
-    if(game.state().tool){game.place();return;}
     previewGrip();
   });
   canvas.addEventListener('wheel',event=>{event.preventDefault();game.wheel(event);},{passive:false});
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
   scene.addEventListener('pointerleave',()=>{if(!forwarded.size)game.leaveTool();});
-  return {render,refresh:()=>{if(frame)render(frame);}};
+  return {render,deleteSelected:()=>web.invoke('delete'),refresh:()=>{if(frame)render(frame);}};
 }

@@ -1,10 +1,10 @@
 import {createGpu, marbleElevation} from './gpu-render.js';
-import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS } from './world.js';
+import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS, routingMarks } from './world.js';
 
 function worldPoint(piece,point){
   if(piece.visualRotation===undefined)return gridPoint(piece,point);
   const angle=piece.visualRotation*Math.PI/2;
-  const cos=Math.cos(angle),sin=Math.sin(angle),[x,y,z]=point;
+  const cos=Math.cos(angle),sin=Math.sin(angle),[x,localY,z]=point,y=piece.mirrored?-localY:localY;
   return [piece.x+x*cos-y*sin,piece.y+x*sin+y*cos,piece.z+1+z];
 }
 
@@ -308,6 +308,9 @@ function drawBrick(c,cam,piece,color){
   const part=parts[piece.kind];
   const well=part.type==='fall'||part.type==='redirect';
   const meshes=well?branchPaths.filter((_,i)=>active(piece,i)).map(brickChannel):[brickChannel(part.points)];
+  if(part.type==='drop'){
+    drawDrop(c,cam,piece,color);return;
+  }
   faceShading(c,cam,piece,color);
   if(well)drawWell(c,cam,piece,color,part.type==='fall');
   for(const mesh of meshes)paintTrough(c,cam,piece,mesh,color);
@@ -317,15 +320,30 @@ function drawBrick(c,cam,piece,color){
     if(part.type==='redirect')localPoly(c,cam,piece,disk(.074,-.105),hue(color,.18),hue(color,-.36),.8);
   }
   cutTop(c,cam,piece,meshes,well?wellOpening:null,color);
-  if(part.type==='redirect'){
-    for(let i=0;i<4;i++){
-      if(!(piece.exits&(1<<i)))continue;
-      const [x,y]=part.ports[i].v,[tx,ty]=[-y*.16,x*.16];
-      localPoly(c,cam,piece,[[x*.86,y*.86,-.115],[x*.62+tx,y*.62+ty,-.115],[x*.62-tx,y*.62-ty,-.115]],'#fff2c9');
-    }
-  }
+  if(part.type==='redirect')drawRoutingMarks(c,cam,piece,-.105);
   if(part.type==='starter')drawStarter(c,cam,piece,color);
   if(part.type==='catch')drawCatch(c,cam,piece,color);
+}
+function drawRoutingMarks(c,cam,piece,height){
+  for(const shape of routingMarks(piece.kind,piece.exits,piece.ccw,piece.dropDirection)){
+    localPoly(c,cam,piece,shape.map(([x,y])=>[x,y,Math.hypot(x,y)>.29?Math.max(height,-.08):height]),'#fff0bc','#503459',.45);
+  }
+}
+function drawDrop(c,cam,piece,color){
+  if(!cam.top){
+    const lower=brickHull.map(([x,y])=>[x,y,-.16]);
+    for(let i=0;i<brickHull.length;i++){
+      const j=(i+1)%brickHull.length;
+      localPoly(c,cam,piece,[brickHull[i],brickHull[j],lower[j],lower[i]],hue(color,i%2?-.36:-.22));
+    }
+    const top=disk(.33,0),bottom=disk(.33,-.16);
+    for(let i=0;i<top.length;i++){
+      const j=(i+1)%top.length;
+      localPoly(c,cam,piece,[top[i],bottom[i],bottom[j],top[j]],hue(color,-.43));
+    }
+  }
+  cutTop(c,cam,piece,[],disk(.33,0),color);
+  drawRoutingMarks(c,cam,piece,.016);
 }
 function drawStarter(c,cam,piece,color){
   for(const [k,v] of [[.36,.33],[.32,.30]]){
@@ -334,7 +352,7 @@ function drawStarter(c,cam,piece,color){
   }
   for(const [x,y,col] of [[-.29,-.15,'#fb7f8c'],[-.09,.13,'#a58df4']]){
     const projected=cam.project(worldPoint(piece,[x,y,.32]));
-    glass(c,projected[0],projected[1],Math.max(2,cam.scale*.158),col,'plain',0);
+    glass(c,projected[0],projected[1],Math.max(2,cam.scale*.158),col);
   }
   localPoly(c,cam,piece,[[-.49,.32,.31],[.27,.32,.31],[.25,.37,.16],[-.48,.37,.16]],hue(color,.09),hue(color,-.13),.8);
 }
@@ -346,26 +364,12 @@ function drawCatch(c,cam,piece,color){
   gradient.addColorStop(0,hue(color,.23));gradient.addColorStop(.55,hue(color,-.30));gradient.addColorStop(1,hue(color,-.54));
   localPoly(c,cam,piece,disk(.36,.075),gradient,hue(color,-.34),.8);
 }
-function glass(c,x,y,r,color,effect,t){
+function glass(c,x,y,r,color){
   if(r<1)return;
   const gradient=c.createRadialGradient(x-r*.29,y-r*.38,r*.08,x,y,r);
-  gradient.addColorStop(0,hue(color,.84));gradient.addColorStop(.43,effect==='galaxy'?hue(color,.12):hue(color,.22));gradient.addColorStop(.88,hue(color,-.26));gradient.addColorStop(1,hue(color,-.46));
+  gradient.addColorStop(0,hue(color,.84));gradient.addColorStop(.43,hue(color,.22));
+  gradient.addColorStop(.88,hue(color,-.26));gradient.addColorStop(1,hue(color,-.46));
   simpleCircle(c,x,y,r,gradient);
-  c.save();c.beginPath();c.arc(x,y,r*.95,0,Math.PI*2);c.clip();
-  if(effect==='galaxy'){
-    c.save();c.translate(x,y);c.rotate(-.62+t*.12);
-    for(let i=0;i<4;i++)ellipse(c,0,0,r*(.82-i*.15),r*(.37-i*.05),undefined,['#7de4ff6c','#f6a1ffab','#aaf4ffb0','#ffd4ffdb'][i],Math.max(.45,r*.09));
-    c.restore();
-    for(let n=0;n<10;n++){
-      const a=n*2.39,d=r*(.23+(n%5)*.13);
-      simpleCircle(c,x+Math.cos(a)*d,y+Math.sin(a)*d,Math.max(.4,r*(n%4===0?.105:.052)),'#fff6e9');
-    }
-  }else{
-    c.beginPath();c.moveTo(x-r*1.08,y+r*.25);
-    c.bezierCurveTo(x-r*.29,y+r*.83,x-.08*r,y-r*.64,x+r*1.12,y-r*.34);
-    c.strokeStyle=hue(color,.66);c.lineWidth=Math.max(1,r*.23);c.stroke();
-  }
-  c.restore();
   c.save();c.translate(x-r*.34,y-r*.43);c.rotate(-.55);
   ellipse(c,0,0,r*.32,r*.155,'#ffffffe8');c.restore();
 }
@@ -391,7 +395,7 @@ function drawPiece(c,cam,piece,color,style){
     else path(c,piecePoints(piece).map(cam.project),'#53658c',Math.max(1.5,cam.scale*.055));
     c.restore();return;
   }
-  if(cam.scale<24){
+  if(cam.scale<24&&!['redirect','drop'].includes(parts[piece.kind].type)){
     const definition=parts[piece.kind];
     if(!definition.brick){
       const track=piecePoints(piece).map(cam.project);
@@ -401,7 +405,7 @@ function drawPiece(c,cam,piece,color,style){
     }
     const top=brickHull.map(v=>cam.project(worldPoint(piece,v)));
     if(!cam.top){
-      const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,-1])));
+      const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,piece.kind==='dropPoint'?-.16:-1])));
       for(let i=0;i<4;i++){
         const j=(i+1)%4;
         if(top[i][0]>top[j][0])polygon(c,[top[i],top[j],lower[j],lower[i]],hue(color,i%2?-.17:-.29));
@@ -447,30 +451,11 @@ function framePiece(c,cam,piece,state){
   }
   c.restore();
 }
-function drawBall(c,cam,ball,t){
+function drawBall(c,cam,ball){
   const p=cam.project([ball.pos[0],ball.pos[1],ball.pos[2]+marbleElevation]);
   const r=Math.max(1.15,cam.scale*MARBLE_RADIUS);
-  if(ball.effect==='trail'&&ball.trail.length>1){
-    const points=ball.trail.map(pos=>cam.project([pos[0],pos[1],pos[2]+marbleElevation]));
-    for(let i=1;i<points.length;i++){
-      c.globalAlpha=i/points.length*.46;
-      path(c,[points[i-1],points[i]],ball.color,Math.max(1,r*i/points.length*.96));
-    }
-    c.globalAlpha=1;
-  }
-  if(ball.effect==='confetti'||ball.effect==='puff'){
-    const phase=t*3+ball.pos[0]*1.5;
-    for(let i=0;i<5;i++){
-      const a=phase+i*1.25,d=r*(1.73+(i%3)*.45);
-      const x=p[0]+Math.cos(a)*d,y=p[1]+Math.sin(a)*d*.65;
-      if(ball.effect==='confetti'){
-        c.fillStyle=['#fb8aa8','#ffdc76','#9d91ff','#68f4cf','#fff'][i];
-        c.fillRect(x,y,Math.max(1,r*.31),Math.max(1,r*.19));
-      }else simpleCircle(c,x,y,Math.max(1,r*(.43-i*.04)),'#b5c88b87');
-    }
-  }
   if(!cam.top&&ball.mode!=='fall')ellipse(c,p[0],p[1]+r*.76,r*.94,r*.26,'#28224640');
-  glass(c,p[0],p[1],r,ball.color,ball.effect,t);
+  glass(c,p[0],p[1],r,ball.color);
 }
 const pointDistance=(p,a,b)=>{
   const x=b[0]-a[0],y=b[1]-a[1],t=clamp(((p[0]-a[0])*x+(p[1]-a[1])*y)/(x*x+y*y||1),0,1);
@@ -597,7 +582,7 @@ export class Board {
     if(!active)this.viewCache=model;
     return model;
   }
-  drawCanvasPieces(c,cam,model,balls,index,time){
+  drawCanvasPieces(c,cam,model,balls,index){
     const paint=(context,{visual,style,alpha,color})=>{
       context.save();context.globalAlpha=alpha;
       drawPiece(context,cam,visual,color,style==='hidden'?'solid':style);
@@ -641,7 +626,7 @@ export class Board {
       const group=groups.get(i);
       if(group){
         group.sort((a,b)=>cam.project(a.pos)[2]-cam.project(b.pos)[2]);
-        for(const ball of group)drawBall(c,cam,ball,time);
+        for(const ball of group)drawBall(c,cam,ball);
       }
       const item=model.drawables[i];
       if(item&&(!clip||item.x+pad>=clip[0]&&item.x-pad<=clip[2]&&item.y+pad>=clip[1]&&item.y-pad<=clip[3])){
@@ -650,7 +635,7 @@ export class Board {
     }
     if(clip)c.restore();
   }
-  draw(world,index,view,run,preview,selected,hoverPort,time,effects={}){
+  draw(world,index,view,run,preview,selected,hoverPort,effects={}){
     if(!this.width||!this.height)return;
     const c=this.ctx;
     const cam=camera(this.width,this.height,view);this.cam=cam;
@@ -663,14 +648,14 @@ export class Board {
     let gpu=false;
     if(this.gpu){
       const ghosts=previewParts.map(piece=>({piece,color:preview.valid?pieceColor(world,piece):'#eb5a7e',alpha:preview.valid?.64:.48}));
-      gpu=this.gpu.draw(view,this.width,this.height,model,model.solids,ghosts,balls,time);
+      gpu=this.gpu.draw(view,this.width,this.height,model,model.solids,ghosts,balls);
       this.geometry.hidden=!gpu;
       this.renderer=gpu?'WebGL 2':'Canvas 2D';
     }
     if(gpu){
       for(const item of model.outlines)drawPiece(c,cam,item.visual,item.color,'outline');
     }else{
-      this.drawCanvasPieces(c,cam,model,balls,index,time);
+      this.drawCanvasPieces(c,cam,model,balls,index);
       if(preview){
         c.save();c.globalAlpha=preview.valid?.7:.52;
         for(const piece of previewParts)drawPiece(c,cam,piece,preview.valid?pieceColor(world,piece):'#eb5a7e','solid');
@@ -724,7 +709,7 @@ export class Board {
       const path=piecePoints(piece).map(cam.project);
       const polygons=parts[piece.kind].brick?[path]:[];
       if(polygons.length&&!cam.top){
-        const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,-1])));
+        const lower=brickHull.map(([x,y])=>cam.project(worldPoint(piece,[x,y,piece.kind==='dropPoint'?-.16:-1])));
         for(let i=0;i<4;i++){
           const j=(i+1)%4;
           polygons.push([path[i],path[j],lower[j],lower[i]]);
@@ -770,10 +755,10 @@ export class Board {
     return target;
   }
 }
-export function drawIcon(canvas,kind,color){
+export function drawIcon(canvas,kind,color,variant={}){
   const dpr=2,w=100,h=60;canvas.width=w*dpr;canvas.height=h*dpr;
   const c=canvas.getContext('2d');c.scale(dpr,dpr);
-  const piece={kind,x:0,y:0,z:0,r:0,mask:15,exits:15};
+  const piece={kind,x:0,y:0,z:0,r:0,mask:15,exits:15,dropDirection:-1,...variant};
   const isBrick=parts[kind].brick;
   const scale=isBrick?32:clamp(77/Math.max(1.6,Math.sqrt(cellsFor(piece).length)*1.52),18,39);
   const view={scale,rotation:0,top:false,panX:0,panY:0};

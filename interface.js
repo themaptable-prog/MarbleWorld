@@ -1,11 +1,12 @@
-import {parts, colors, effects, names, sideNames, rotation, screenHeading} from './world.js';
+import {parts, colors, sideNames, headingFor, screenHeading, isSource} from './world.js';
 import {createCatalogue} from './catalogue.js';
 import {sampleCourses} from './courses.js';
 import {createBuildControls} from './build-controls.js';
-import {bindDragHandle} from './marking-menu.js';
+import {bindDragHandle,confirmPress} from './marking-menu.js';
 import {layouts} from './control-layouts.js';
 
 const icons={
+  mirror:'<path d="M12 3v18M9 6l-6 3v6l6 3zM15 6l6 3v6l-6 3z"/>',
   heading:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   moon:'<path d="M20.5 15.5A9 9 0 1 1 8.5 3.5 7.4 7.4 0 0 0 20.5 15.5Z"/>',
@@ -78,6 +79,9 @@ const markup=`
           <button id="closeParts" class="button icon-button mobile-only" data-icon="close" title="Close parts" aria-label="Close parts"></button>
         </div>
         <div id="catalogFilters" class="catalog-filters" role="group" aria-label="Filter parts"></div>
+        <div id="filterTarget" class="filter-target" hidden>
+          <span></span><button type="button" class="button" data-icon="close" aria-label="Clear connection filter"></button>
+        </div>
         <div id="catalog" class="catalog"></div>
         <button id="help" class="help" data-icon="help">Controls &amp; shortcuts</button>
       </aside>
@@ -248,36 +252,62 @@ export function mountInterface(root){
       showPaint(kind,id);
     };
   }
+  function directionOptions(piece){
+    return '<option value="-1">Straight down</option>'+sideNames.map((_,i)=>{
+      const heading=headingFor(piece,i);
+      return '<option value="'+i+'">'+sideNames[heading]+'</option>';
+    }).join('');
+  }
   function showPartSettings(id){
     const {world,view,playing}=game.state();
     const piece=world.pieces.find(p=>p.id===id);
     if(!piece||playing)return;
     const data=parts[piece.kind];
     let markup='';
-    if(data.type==='starter')markup='<label class="field">Marbles loaded<input id="marbleCount" type="number" min="1" max="120" value="'+piece.count+'"></label>';
-    else {
+    if(isSource(piece.kind)){
+      markup='<label class="field">Marbles loaded<input id="marbleCount" type="number" min="1" max="120" value="'+piece.count+'"></label>';
+      if(data.type==='drop')markup+='<label class="field">Drop direction<select id="dropDirection">'+directionOptions(piece)+'</select></label>';
+    }else {
       const redirect=data.type==='redirect',field=redirect?'exits':'mask';
-      markup='<p>'+(redirect?'Choose which sides marbles can exit.':'Open or close each side entry.')+'</p><div class="fields">'+sideNames.map((_,i)=>'<label class="field inline">'+directionLabel(rotation(i+piece.r),view)+'<input type="checkbox" data-side="'+i+'"'+(piece[field]&(1<<i)?' checked':'')+'></label>').join('')+'</div>';
-      if(redirect)markup+='<label class="field">Exit sequence<select id="redirectOrder">'+optionList([['cw','Clockwise'],['ccw','Anticlockwise']],piece.ccw?'ccw':'cw')+'</select></label>';
+      markup='<p>'+(redirect?'Choose which sides marbles can exit.':'Open or close each side entry.')+'</p><div class="fields">'+data.ports.map(({heading},i)=>'<label class="field inline">'+directionLabel(headingFor(piece,heading),view)+'<input type="checkbox" data-side="'+i+'"'+(piece[field]&(1<<i)?' checked':'')+'></label>').join('')+'</div>';
+      if(redirect)markup+='<label class="field">Exit sequence<select id="redirectOrder">'+optionList([['cw','Clockwise'],['ccw','Counterclockwise']],piece.ccw!==piece.mirrored?'ccw':'cw')+'</select></label>';
     }
     showDialog(data.label,markup);
     if($('marbleCount'))$('marbleCount').onchange=e=>{
       e.target.value=game.configure(id,'count',Number(e.target.value));
     };
-    for(const choice of root.querySelectorAll('[data-side]')){
+    if($('dropDirection')){
+      $('dropDirection').value=String(piece.dropDirection);
+      $('dropDirection').onchange=e=>game.configure(id,'dropDirection',Number(e.target.value));
+    }
+    for(const choice of dialog.querySelectorAll('[data-side]')){
       choice.onchange=e=>{
         const field=data.type==='redirect'?'exits':'mask', bit=1<<Number(e.target.dataset.side);
         game.configure(id,field,e.target.checked?piece[field]|bit:piece[field]&~bit);
       };
     }
-    if($('redirectOrder'))$('redirectOrder').onchange=e=>game.configure(id,'ccw',e.target.value==='ccw');
+    if($('redirectOrder'))$('redirectOrder').onchange=e=>game.configure(id,'ccw',(e.target.value==='ccw')!==piece.mirrored);
+  }
+  function showRepeat(id){
+    const {world,playing}=game.state();
+    const piece=world.pieces.find(p=>p.id===id);
+    if(!piece||playing)return;
+    const ends=parts[piece.kind].ports.map(({heading},i)=>[String(i),'End '+(i+1)+' · '+sideNames[headingFor(piece,heading)]]);
+    showDialog('Replicate along','<form id="repeatForm"><div class="fields">'+
+      '<label class="field">Towards<select id="repeatTowards">'+optionList(ends,'1')+'</select></label>'+
+      '<label class="field">Additional copies<input id="repeatCount" type="number" min="1" max="31" value="1" required></label></div>'+
+      '<div class="dialog-buttons"><button type="submit" class="button primary">Replicate</button></div></form>');
+    $('repeatForm').onsubmit=event=>{
+      event.preventDefault();
+      if(game.repeatPiece(id,Number($('repeatTowards').value),Number($('repeatCount').value)))dialog.close();
+    };
   }
   function showSets(){
     const {world,playing}=game.state();
     if(playing){toast('Pause to change marble sets.');return;}
     const set=world.sets[world.set];
     showDialog('Marble sets','<div class="fields"><label class="field">Active set<select id="marbleSet">'+optionList(world.sets.map((item,i)=>[String(i),item.name]),String(world.set))+'</select></label><label class="field">Set name<input id="setName" maxlength="35" value="'+escapeText(set.name)+'"></label></div>'+
-      '<div class="set-list">'+set.marbles.map((entry,i)=>'<div class="set-row"><input type="color" value="'+entry.color+'" data-marble-color="'+i+'" aria-label="Marble '+(i+1)+' colour"><select aria-label="Marble '+(i+1)+' effect" data-effect="'+i+'">'+optionList(effects.map(effect=>[effect,names[effect]]),entry.effect)+'</select><button class="button icon-button" data-delete-marble="'+i+'" aria-label="Remove marble '+(i+1)+'"'+(set.marbles.length<2?' disabled':'')+'>'+svg('trash')+'</button></div>').join('')+'</div>'+
+      '<div class="set-list">'+set.marbles.map((entry,i)=>'<div class="set-row"><input type="color" value="'+entry.color+'" data-marble-color="'+i+'" aria-label="Marble '+(i+1)+' colour"><span>Marble '+(i+1)+'</span><button class="button icon-button" data-delete-marble="'+i+'" aria-label="Remove marble '+(i+1)+'"'+(set.marbles.length<2?' disabled':'')+'>'+svg('trash')+'</button></div>').join('')+'</div>'+
       '<div class="dialog-buttons"><button id="newMarble" class="button"'+(set.marbles.length>=32?' disabled':'')+'>Add marble</button><button id="newSet" class="button primary"'+(world.sets.length>=64?' disabled':'')+'>New set</button><button id="removeSet" class="button"'+(world.sets.length<2?' disabled':'')+'>Delete set</button></div>');
     $('marbleSet').onchange=e=>{game.changeSets('select',Number(e.target.value));showSets();};
     $('setName').onchange=e=>{
@@ -286,7 +316,7 @@ export function mountInterface(root){
       e.target.value=name;
     };
     for(const input of root.querySelectorAll('[data-marble-color]'))input.onchange=e=>game.changeSets('color',Number(e.target.dataset.marbleColor),e.target.value);
-    for(const input of root.querySelectorAll('[data-effect]'))input.onchange=e=>game.changeSets('effect',Number(e.target.dataset.effect),e.target.value);
+
     for(const button of root.querySelectorAll('[data-delete-marble]')){
       button.onclick=()=>{game.changeSets('deleteMarble',Number(button.dataset.deleteMarble));showSets();};
     }
@@ -358,7 +388,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Snap two ends','Tap an end, then a green target'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Connect from Parts','Choose a part and an end, then tap a green target'],['Find parts that fit','Tap a board connection to filter Parts'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -378,10 +408,11 @@ export function mountInterface(root){
     {button:$('layerNumber'),panel:$('layersPanel'),key:'layers'}
   ];
   const panelKey='marble-world.open-panels.1';
-  let uiKey='',layout='orbit',panelState={},dark=false;
+  let uiKey='',layout='orbit',panelState={},dark=false,lastRotate=1;
   try{
     const preference=localStorage.getItem('marble-world.control-layout.1');
     if(Object.hasOwn(layouts,preference))layout=preference;
+    lastRotate=localStorage.getItem('marble-world.part-rotation.1')==='-1'?-1:1;
     dark=localStorage.getItem('marble-world.dark.1')==='true';
     const saved=JSON.parse(localStorage.getItem(panelKey));
     if(saved&&typeof saved==='object')panelState=saved;
@@ -393,6 +424,13 @@ export function mountInterface(root){
   }
   applyDark();
   const mode=()=>layout;
+  const rotateDirection=()=>lastRotate;
+  function rememberRotate(direction){
+    lastRotate=direction;
+    try{localStorage.setItem('marble-world.part-rotation.1',String(direction));}catch{}
+  }
+  const showParts=()=>$('library').classList.add('shown');
+  const hideParts=()=>$('library').classList.remove('shown');
   $('actionLayout').innerHTML=optionList(Object.entries(layouts),layout);
   function setPanel(entry,open){
     entry.button.setAttribute('aria-expanded',open);
@@ -414,10 +452,10 @@ export function mountInterface(root){
     return wasOpen;
   }
   function update(model){
-    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
+    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
     catalogue?.update();
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):'';
-    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
+    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -437,7 +475,7 @@ export function mountInterface(root){
       direction.style.setProperty('--y',(y/length*22)+'px');
     }
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
-    canvas.classList.toggle('placing',!!tool&&!playing);canvas.classList.toggle('dragging',dragging);
+    canvas.classList.toggle('placing',!!tool?.armed&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
     $('showIgnored').checked=view.showIgnored;
     $('ignoredLegend').hidden=!view.showIgnored;
@@ -451,8 +489,9 @@ export function mountInterface(root){
       :brush?'Brush active · Tap or drag across pieces'
       :copying?'Tap the board to place the copy'
       :multi?(selectedCount?'Drag a selected piece to move the group':'Tap pieces to add them to the selection')
-      :snapSource?(snapCount?'Tap a green target to snap ('+snapCount+')':'No compatible targets · Tap the end again to cancel')
-      :tool?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Tap the preview to place':'Tap a cell, brick top or connection')
+      :snapSource?(snapCount?'Choose a green connection · '+snapCount+' available':'No compatible connections')
+      :filterEnd?'Parts filtered to the selected connection'
+      :tool?.armed?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Click to place':'Choose a cell, brick top or connection')
       :selected?parts[selected.kind].label+' · Drag to move · Hold and slide for actions'
       :'Tap a piece for actions · Drag empty space to pan';
     if($('runInfo').textContent!==label)$('runInfo').textContent=label;
@@ -460,7 +499,7 @@ export function mountInterface(root){
   function connect(controller){
     game=controller;
     const bind=(id,action)=>{$(id).addEventListener('click',action);};
-    catalogue=createCatalogue($('catalog'),$('catalogFilters'),canvas,game,{hide:()=>$('library').classList.remove('shown'),icon:svg,directionLabel});
+    catalogue=createCatalogue($('catalog'),$('catalogFilters'),canvas,game,{hide:hideParts,icon:svg,directionLabel,rotateDirection,rememberRotate});
     const reserved=()=>{
       const box=canvas.getBoundingClientRect();
       const overlays=[...panels.map(entry=>entry.panel),$('batchBar'),$('endBrush'),root.querySelector('.board-dock')];
@@ -469,7 +508,7 @@ export function mountInterface(root){
         return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
       });
     };
-    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,notice:toast,reserved});
+    buildControls=createBuildControls($('scene'),canvas,game,{icon:svg,mode,paint:showPaint,details:showPartSettings,repeat:showRepeat,showParts,hideParts,rotateDirection,rememberRotate,reserved});
     bind('mainMenu',event=>{
       const open=$('mainMenuPanel').hidden;
       menu(open);
@@ -505,13 +544,16 @@ export function mountInterface(root){
     bind('darkMode',()=>{dark=!dark;applyDark();try{localStorage.setItem('marble-world.dark.1',dark);}catch{}});
     bind('batchLeft',()=>game.rotateBatch(-1));bind('batchRight',()=>game.rotateBatch(1));
     bind('batchColor',()=>palette('Colour selection',game.colorBatch));
-    bind('batchCopy',game.startCopy);bind('batchDelete',game.deleteBatch);bind('endBrush',game.selectHand);
+    bind('batchCopy',game.startCopy);
+    const confirmBatch=()=>confirmPress($('batchDelete'),game.state().selectionKey,'Delete selection',game.deleteBatch);
+    bind('batchDelete',confirmBatch);bind('endBrush',game.selectHand);
     bind('play',game.runAction);bind('resetRun',game.resetRun);
     bind('connections',()=>game.setViewOption('connections',!game.state().view.connections));
     bind('help',showHelp);bind('paint',showBrush);
-    bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds and a galaxy marble">'));
+    bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds">'));
     bind('openParts',()=>$('library').classList.toggle('shown'));
-    bind('closeParts',()=>$('library').classList.remove('shown'));
+    bind('closeParts',hideParts);
+    canvas.addEventListener('pointerdown',event=>{if(event.pointerType!=='mouse')hideParts();},{capture:true});
     window.addEventListener('keydown',event=>{
       if(dialog.open||['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))return;
       const name=event.key.toLowerCase();
@@ -522,8 +564,8 @@ export function mountInterface(root){
       if(event.ctrlKey||event.metaKey||event.altKey)return;
       if(name===' '&&event.target?.tagName!=='BUTTON'){event.preventDefault();game.setSpaceHeld(true);}
       if(name==='escape'){if(!menu(false,true)&&!game.cancelConnection())game.selectHand();}
-      if(name==='delete'||name==='backspace'){event.preventDefault();if(game.state().multi)game.deleteBatch();else game.remove();}
-      if(name==='r'){const direction=event.shiftKey?-1:1;if(game.state().multi)game.rotateBatch(direction);else game.rotatePart(direction);}
+      if(name==='delete'||name==='backspace'){event.preventDefault();if(game.state().multi&&game.state().selectedCount)confirmBatch();else buildControls.deleteSelected();}
+      if(name==='r'){const direction=event.shiftKey?-1:1;if(game.state().multi)game.rotateBatch(direction);else {rememberRotate(direction);game.rotatePart(direction);}}
       if(name==='q')game.turnCamera(-1);
       if(name==='e')game.turnCamera(1);
       if(name==='t')game.toggleTop();
@@ -542,10 +584,10 @@ export function mountInterface(root){
   }
   function sceneChanged(frame){
     buildControls?.render(frame);
-    if(!frame.source)return;
+    if(!game.state().snapSource)return;
     const total=game.state().snapCount;
     if(!total)return;
-    const message=frame.targets.length?'Tap a green target to snap ('+frame.targets.length+' in view)':'No targets in view · Pan or reveal another layer';
+    const message=frame.targets.length?'Choose a green connection · '+frame.targets.length+' in view':'No targets in view · Pan or reveal another layer';
     if($('status').textContent!==message)$('status').textContent=message;
   }
   return {canvas,ready,connect,update,notice:toast,sceneChanged};

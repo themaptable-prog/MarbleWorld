@@ -176,8 +176,6 @@ dialog{max-width:min(530px,calc(100vw - 22px));width:100%;max-height:calc(100dvh
   color:#633cbf;border-radius:50%;
   font-size:13px;font-weight:900;line-height:1;
 }
-.piece-grip.grip-placing { background:#167c65;border-color:#b7ffeb; }
-.piece-grip.grip-placing::after { display:none; }
 .grip-ring { position:absolute;inset:-5px;pointer-events:none;border:1px dashed #f6efffda;border-radius:50%; }
 .port-button {
   width:46px;height:46px;
@@ -574,3 +572,35 @@ dialog{max-width:min(530px,calc(100vw - 22px));width:100%;max-height:calc(100dvh
 @media(max-width:355px) {
   .course-title { max-width:calc(100% - 166px); }
 }
+
+.filter-target {
+  display:flex;align-items:center;justify-content:space-between;gap:5px;
+  margin:0 2px 7px;padding:3px 4px 3px 10px;border-radius:9px;
+  background:var(--selection);color:var(--ink);font-size:12px;font-weight:800;
+}
+.filter-target .button { min-height:36px;padding:0;width:36px; }
+.picker-setting { display:grid;gap:5px;font-size:12px;font-weight:750; }
+.picker-actions .picker-rotation { display:inline-flex;gap:0; }
+.picker-rotation .button:first-child { border-radius:9px 0 0 9px; }
+.picker-rotation .button:last-child { border-radius:0 9px 9px 0;margin-left:-1px;min-width:32px; }
+.picker-message,.empty-parts { margin:0;color:var(--muted);font-size:12px; }
+.move-end {
+  position:absolute;transform:translate(-50%,-50%);z-index:5;
+  pointer-events:auto;min-height:43px;font-size:12px;white-space:nowrap;
+}
+.web-expander {
+  position:absolute;z-index:1;transform:translate(-50%,-50%);
+  display:grid;place-items:center;pointer-events:auto;
+  width:29px;height:32px;padding:0;border:1px solid #b6a2eb;border-radius:9px;
+  color:#4f359f;background:#fcfaff;box-shadow:0 2px 5px #2b2e742c;
+}
+.web-expander[aria-expanded=true],.web-expander:hover { background:#e9dcff;border-color:#8d63e6; }
+.web-expander svg { width:17px;height:17px; }
+.confirming { isolation:isolate; }
+#batchDelete { position:relative; }
+.confirming::before {
+  content:"";position:absolute;inset:0;border-radius:inherit;background:#fb65877d;
+  z-index:-1;pointer-events:none;transform-origin:left;
+  animation:delete-countdown 3s linear both;
+}
+@keyframes delete-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
