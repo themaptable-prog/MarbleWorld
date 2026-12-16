@@ -81,8 +81,10 @@ const markup=`
         </div>
         <div id="catalogFilters" class="catalog-filters" role="group" aria-label="Filter parts"></div>
         <div id="filterTarget" class="filter-target" hidden>
-          <span></span><button type="button" class="button" data-icon="close" aria-label="Clear connection filter"></button>
+          <div class="filter-readout"><strong></strong><small></small></div>
+          <button type="button" class="button" data-icon="close" aria-label="Clear connection filter"></button>
         </div>
+        <button type="button" id="unavailableParts" class="button unavailable-parts" aria-pressed="false" hidden>Show unavailable parts</button>
         <div id="catalog" class="catalog"></div>
         <button id="help" class="help" data-icon="help">Controls &amp; shortcuts</button>
       </aside>
@@ -128,6 +130,15 @@ const markup=`
         <div id="legend" class="legend" hidden>
           <span><i class="joined">•</i> Joined</span><span><i class="open">○</i> Open</span><span><i class="blocked">×</i> Blocked</span><span id="ignoredLegend" hidden><i class="ignored">−</i> Ignored</span>
         </div>
+        <section id="snapPanel" class="snap-panel" aria-label="Connection options" hidden>
+          <div class="snap-panel-heading"><strong id="snapEnd"></strong><button type="button" id="cancelSnap" class="button icon-button" data-icon="close" aria-label="Cancel connection"></button></div>
+          <small id="snapSummary"></small>
+          <div class="snap-panel-actions">
+            <button type="button" id="snapParts" class="button mobile-only">Parts that fit</button>
+            <button type="button" id="inspectSnaps" class="button" aria-pressed="false">Check unavailable ends</button>
+          </div>
+          <p id="snapNote" role="status" hidden></p>
+        </section>
         <div id="batchBar" class="batch-bar" aria-label="Selection actions" hidden>
           <b id="selectionCount"></b>
           <button id="batchLeft" class="button icon-button" data-icon="turnLeft" aria-label="Rotate selection left" title="Rotate selection left"></button>
@@ -452,7 +463,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Connect from Parts','Choose a part and an end, then tap a green target'],['Find parts that fit','Tap a board connection to filter Parts'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Connect from Parts','Choose a part and an end, then tap a green target'],['Snap a placed piece','Tap one of its ends, then choose a green target. The piece moves and rotates with the snap.'],['Inspect a connection','Use Check unavailable ends and tap a grey marker'],['Find parts that fit','Tap a board end to also filter Parts'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -516,10 +527,10 @@ export function mountInterface(root){
     return wasOpen;
   }
   function update(model){
-    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
+    const {view,world,playing,complete,run,title,tool,selected,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,inspectSnaps,snapNote,previewReason,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
     catalogue?.update();
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):'';
-    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
+    const nextKey=JSON.stringify([view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,inspectSnaps,snapNote,previewReason,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -549,14 +560,21 @@ export function mountInterface(root){
     $('play').innerHTML=svg(playing?'pause':'play')+'<span>'+(playLabel==='Run marbles'?'Run':playLabel)+'</span>';
     $('play').setAttribute('aria-label',playLabel);
     $('pieceCount').textContent=world.pieces.length+(world.pieces.length===1?' piece':' pieces');
+    $('snapPanel').hidden=!snapSource;
+    $('snapEnd').textContent=snapSource?.label??'';
+    $('snapParts').hidden=!filterEnd;
+    $('inspectSnaps').setAttribute('aria-pressed',String(inspectSnaps));
+    $('snapNote').textContent=snapNote;
+    $('snapNote').hidden=!snapNote;
     $('status').textContent=playing?'Pause to edit'
       :brush?'Brush active · Tap or drag across pieces'
       :copying?'Tap the board to place the copy'
       :multi?(selectedCount?'Drag a selected piece to move the group':'Tap pieces to add them to the selection')
-      :snapSource?(snapCount?'Choose a green connection · '+snapCount+' available':'No compatible connections')
-      :filterEnd?'Parts filtered to the selected connection'
+      :snapSource?(snapCount?'Choose a green connection · '+snapCount+' available':'No compatible connections · Check unavailable ends for details')
+      :previewReason?previewReason
       :tool?.armed?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Click to place':'Choose a cell, brick top or connection')
-      :selected?parts[selected.kind].label+' · Drag to move · Hold and slide for actions'
+      :filterEnd?'Parts filtered to the selected connection'
+      :selected?parts[selected.kind].label+' · Tap an end to connect · Drag to move'
       :'Tap a piece for actions · Drag empty space to pan';
     if($('runInfo').textContent!==label)$('runInfo').textContent=label;
   }
@@ -566,7 +584,7 @@ export function mountInterface(root){
     catalogue=createCatalogue($('catalog'),$('catalogFilters'),canvas,game,{hide:hideParts,icon:svg,directionLabel,rotateDirection,rememberRotate});
     const reserved=()=>{
       const box=canvas.getBoundingClientRect();
-      const overlays=[...panels.map(entry=>entry.panel),$('batchBar'),$('endBrush'),root.querySelector('.board-dock')];
+      const overlays=[...panels.map(entry=>entry.panel),$('snapPanel'),$('batchBar'),$('endBrush'),root.querySelector('.board-dock')];
       return overlays.filter(element=>!element.hidden).map(element=>{
         const panel=element.getBoundingClientRect();
         return {left:panel.left-box.left,right:panel.right-box.left,top:panel.top-box.top,bottom:panel.bottom-box.top};
@@ -617,6 +635,9 @@ export function mountInterface(root){
     bind('about',()=>showDialog('Marble World','<img class="cover" src="marble-world-cover.png" alt="Marble World cover showing a colourful track among clouds">'));
     bind('openParts',()=>$('library').classList.toggle('shown'));
     bind('closeParts',hideParts);
+    bind('snapParts',showParts);
+    bind('cancelSnap',game.cancelConnection);
+    bind('inspectSnaps',()=>game.inspectTargets(!game.state().inspectSnaps));
     canvas.addEventListener('pointerdown',event=>{if(event.pointerType!=='mouse')hideParts();},{capture:true});
     window.addEventListener('keydown',event=>{
       if(dialog.open||['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName))return;
@@ -648,11 +669,13 @@ export function mountInterface(root){
   }
   function sceneChanged(frame){
     buildControls?.render(frame);
-    if(!game.state().snapSource)return;
-    const total=game.state().snapCount;
-    if(!total)return;
-    const message=frame.targets.length?'Choose a green connection · '+frame.targets.length+' in view':'No targets in view · Pan or reveal another layer';
-    if($('status').textContent!==message)$('status').textContent=message;
+    const {snapSource,snapCount,inspectSnaps}=game.state();
+    if(!snapSource)return;
+    let summary=frame.available?(snapSource.picker?'Place at a green end.':'Choose a green end to move and turn this piece.')+' '+frame.available+' in view.'
+      :snapCount?'Compatible ends exist outside this view. Pan or reveal another layer.'
+      :'No other compatible end. You can still check why individual ends are unavailable.';
+    if(inspectSnaps&&frame.moreUnavailable)summary+=' Zoom in to inspect more grey ends.';
+    if($('snapSummary').textContent!==summary)$('snapSummary').textContent=summary;
   }
   return {canvas,ready,connect,update,notice:toast,sceneChanged};
 }

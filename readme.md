@@ -37,8 +37,9 @@ To hide an unused marker, tap the end and select **Ignore end**. Turn on **View 
 
 Use **Courses** in the header to open a local save or a sample. **Terrace Test** contains 5,053 pieces and two working runs. Export course files from **Main menu → World** to share them or back them up.
 
-- Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. You can also start with a board connection to filter the list by parts that fit the surrounding pieces. Clear the filter with the × beside its label.
+- Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. Tapping a placed end shows green destinations for that piece and also filters Parts. Choose a green destination to move and rotate the placed piece. To add a part instead, pick a card from the filtered list.
 - Configure the part in **Parts** before placing it. On desktop, select a part, move the pointer out of the picker and click the board. Returning to the picker disarms placement until you click the part again. On touch, choose a part and tap the board twice to place it in a free cell, or tap a green connection to snap directly.
+- Use **Check unavailable ends** during a snap and tap a grey marker for its reason. In Parts, **Show unavailable parts** gives the same kind of feedback, including the name and grid cell of an overlapping piece. End labels show the direction, connection type and layer.
 - Use **Mirror** in the picker or on a placed piece. The small arrow beside **Rotate** opens both directions, and the main button repeats the one you used last. Press **Delete** a second time before the colour drains to confirm.
 - **Replicate along** is available in **Options** for straight pieces and straight drop ramps. For a placed piece, open **Height → Replicate along**. Copies continue along the path, including the slope on straight ramps.
 - **Spawn / Catch** filters the list to the starter, drop point and catch bowl. Set the drop point’s marble count and choose a straight drop or a direction. Marbles use plain colours and collide when rolling or falling.
@@ -52,7 +53,7 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 
 | Part | Placement and behavior |
 | --- | --- |
-| U-turns | Level and ramp returns use adjacent lanes with one grid between their centres. The compact bends occupy four or six cells from above. Stacked ramp returns give a one-cell-wide footprint with the two ends at different heights. |
+| U-turns | The level and descending returns occupy five cells in a 2 × 3 footprint, with the cell between the ends left open. On a U-turn ramp, choose whether the one-layer drop occurs in the first turn, the middle straight, or the second turn. Older courses can still open with their saved turn shapes. |
 | Long ramps | The 3-cell ramps descend by 2 or 3 layers. The 3-layer ramp reserves six cells along its slope, so you can use the open space above and below it. |
 | Bumper | Set strength from 1 to 15. A grid of horizontal travel and a grid of climb each use one unit of the added energy. The bumper sends the marble along the track, and ramps convert that motion into height. |
 | Portals | Place an **Entry portal brick** and an **Exit portal brick**. Use the placed piece’s **Portal link** action to pair them. The entry accepts one side or a fall from above. The exit supports local arrivals from above or the side, and releases out the side or through the bottom. |

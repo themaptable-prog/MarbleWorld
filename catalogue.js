@@ -4,8 +4,8 @@ import {drawIcon} from './render.js';
 const principal=[['all','All'],['brick','Bricks'],['path','Paths'],['turn','Turns'],['drop','Drops'],['special','Special'],['spawn / catch','Spawn / Catch']];
 function tags(kind,part){
   const result=part.structural?['Brick','Path']:[part.brick?'Brick':'Path'];
-  if(/curve|^u[23]|^rampU|^stackedU|loop|beltTurn/i.test(kind))result.push('Turn');
-  if(/ramp|fall|^down$|^stackedU|^split|^gather/.test(kind)||part.type==='drop')result.push('Drop');
+  if(/curve|^uCompact|^u[23]|^rampU|^stackedU|loop|beltTurn/i.test(kind))result.push('Turn');
+  if(/ramp|fall|^down$|^uCompactRamp|^stackedU|^split|^gather/.test(kind)||part.type==='drop')result.push('Drop');
   if(part.group==='special'||['fall','redirect','dead'].includes(part.type))result.push('Special');
   if(['fall','redirect'].includes(part.type))result.push('Routing');
   if(['fall','redirect'].includes(part.type)||isSource(kind)||part.settings)result.push('Configurable');
@@ -21,7 +21,7 @@ function tags(kind,part){
   result.push(part.ports.length+' '+(part.ports.length===1?'end':'ends'));
   return result;
 }
-const catalogParts=Object.entries(parts).map(([kind,part])=>({kind,part,tags:tags(kind,part)}));
+const catalogParts=Object.entries(parts).filter(([,part])=>!part.legacy).map(([kind,part])=>({kind,part,tags:tags(kind,part)}));
 const defaultVariant=kind=>({mask:15,exits:15,count:16,ccw:false,mirrored:false,dropDirection:-1,repeat:1,repeatEnd:1,
   ...Object.fromEntries((parts[kind]?.settings??[]).map(({field,value})=>[field,value]))
 });
@@ -33,7 +33,8 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
   const filterTarget=library.querySelector('#filterTarget');
   const variants=new Map(),orientations=new Map(),thumbnails=new Map();
   let primary='all',chosen=null,openPanel='connections',signature='',lastWorld=null,filterKey=null;
-  let pendingLeave=false,suppressClick=false,drag=null;
+  let pendingLeave=false,suppressClick=false,drag=null,showUnavailable=null;
+  const unavailable=library.querySelector('#unavailableParts');
   const mouseActivation=event=>event.pointerType==='mouse'||
     (!event.pointerType&&event.detail>0&&matchMedia('(any-hover:hover)').matches);
   const variantFor=kind=>variants.get(kind)??defaultVariant(kind);
@@ -57,6 +58,7 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     primary=filter.dataset.filter;render(true);
   });
   filterTarget.querySelector('button').addEventListener('click',()=>game.clearFilter());
+  unavailable.addEventListener('click',()=>{showUnavailable=unavailable.getAttribute('aria-pressed')!=='true';render(true);});
 
   function select(kind,desktop){
     if(chosen!==kind){chosen=kind;openPanel='connections';}
@@ -86,7 +88,7 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     else orientations.set(chosen,((orientations.get(chosen)??0)+direction+4)%4);
     render(true);
   }
-  function cardFor(kind,part,tagList,model,fits){
+  function cardFor(kind,part,tagList,model,fits,reason){
     const row=document.createElement('article');
     row.className='part-entry';
     const button=document.createElement('button');
@@ -94,7 +96,7 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     button.setAttribute('aria-label',part.label);
     button.setAttribute('aria-expanded',chosen===kind);
     button.classList.toggle('active',chosen===kind);
-    button.disabled=model.playing;
+    button.disabled=model.playing||!!reason&&chosen!==kind;
     const settings=chosen===kind?variantFor(kind):fits??defaultVariant(kind);
     const color=settings.color||model.world.palette[kind]||part.color;
     const r=chosen===kind?(model.tool?.kind===kind?model.tool.r:orientations.get(kind)??0):0;
@@ -114,6 +116,12 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
       const el=document.createElement('span');el.textContent=tag;tagRow.append(el);
     }
     wrap.append(title,detail,tagRow);
+    if(reason){
+      const explanation=document.createElement('small');
+      explanation.className='fit-reason';explanation.textContent=reason;
+      button.setAttribute('aria-label',part.label+' · '+reason);
+      wrap.append(explanation);
+    }
     button.append(image,wrap);row.append(button);
     if(chosen===kind)row.append(settingsFor(kind,part,model,settings,color,r,fits));
     return row;
@@ -140,12 +148,20 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
       '<button type="button" class="button" data-mirror aria-pressed="'+variant.mirrored+'">'+icon('mirror')+' Mirror</button>'+
       '<span class="picker-rotation"><button type="button" class="button" data-rotate="'+last+'" aria-label="Rotate '+(last>0?'clockwise':'counterclockwise')+'">'+icon(last>0?'turnRight':'turnLeft')+' Rotate</button>'+
       '<button type="button" class="button" data-panel="rotate" aria-label="Rotation choices" aria-expanded="'+(openPanel==='rotate')+'">'+icon('down')+'</button></span></div>';
-    if(model.filterEnd&&!fits)el.insertAdjacentHTML('beforeend','<small class="picker-message">These settings leave no room at the selected end.</small>');
+    if(model.filterEnd&&!fits){
+      const note=document.createElement('small');
+      note.className='picker-message';note.textContent=game.catalogueReason(kind,variant,tool?.end??null);
+      el.append(note);
+    }
     if(openPanel==='rotate')el.insertAdjacentHTML('beforeend','<div class="picker-actions">'+
       chip(icon('turnRight')+' Clockwise','data-rotate="1"',last===1)+
       chip(icon('turnLeft')+' Counterclockwise','data-rotate="-1"',last===-1)+'</div>');
     if(openPanel==='connections'&&part.ports.length){
-      const choices=part.ports.map((_,i)=>'<button type="button" class="filter-chip" data-end="'+i+'" aria-pressed="'+(tool?.end===i)+'"'+(active(piece,i)&&game.catalogueFits(kind,variant,i)?'':' disabled')+'>'+endLabel(i)+'</button>');
+      const choices=part.ports.map((_,i)=>{
+        const reason=game.catalogueReason(kind,variant,i);
+        return '<button type="button" class="filter-chip" data-end="'+i+'" aria-pressed="'+(tool?.end===i)+'"'+
+          (active(piece,i)&&!reason?'':' disabled')+'>'+endLabel(i)+'</button>';
+      });
       el.insertAdjacentHTML('beforeend','<div class="part-ports" aria-label="Choose an end to attach">'+choices.join('')+'</div>');
     }
     if(openPanel==='options'){
@@ -198,25 +214,37 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
     const model=game.state();
     if(model.tool?.kind===chosen)orientations.set(chosen,model.tool.r);
     if(model.filterEnd!==filterKey){
-      filterKey=model.filterEnd;
+      filterKey=model.filterEnd;showUnavailable=null;
       if(filterKey){
         primary='all';root.scrollTop=0;
         if(chosen&&!kindOptions(chosen).some(variant=>game.catalogueFits(chosen,variant)))chosen=null;
       }
     }
-    const stamp=JSON.stringify([chosen,primary,openPanel,model.playing,model.tool?.kind,model.tool?.r,model.tool?.end,model.world.palette,model.view.rotation,model.view.top,model.filterEnd,rotateDirection(),variantFor(chosen)]);
+    const stamp=JSON.stringify([chosen,primary,openPanel,model.playing,model.tool?.kind,model.tool?.r,model.tool?.end,model.world.palette,model.view.rotation,model.view.top,model.view.showIgnored,model.filterEnd,rotateDirection(),variantFor(chosen)]);
     if(!force&&signature===stamp&&(!model.filterEnd||lastWorld===model.revision))return;
     signature=stamp;lastWorld=model.revision;
     filterTarget.hidden=!model.filterEnd;
-    filterTarget.querySelector('span').textContent=model.filterLabel??'';
+    filterTarget.querySelector('strong').textContent=model.filterLabel??'';
     const y=root.scrollTop;
     const focus=root.contains(document.activeElement)?document.activeElement:null;
     const focusData=focus?Object.entries(focus.dataset):[];
     root.replaceChildren();
+    const fitting=[],excluded=[];
     for(const item of catalogParts){
       if(primary!=='all'&&!item.tags.some(tag=>tag.toLowerCase()===primary))continue;
-      const fits=kindOptions(item.kind).find(variant=>game.catalogueFits(item.kind,variant,model.tool?.kind===item.kind?model.tool.end:null));
-      if(fits||chosen===item.kind)root.append(cardFor(item.kind,item.part,item.tags,model,fits));
+      const end=model.tool?.kind===item.kind?model.tool.end:null;
+      const fits=kindOptions(item.kind).find(variant=>game.catalogueFits(item.kind,variant,end));
+      if(fits||!model.filterEnd)fitting.push({item,fits,reason:''});
+      else excluded.push({item,fits,reason:game.catalogueReason(item.kind,variantFor(item.kind),end)});
+    }
+    const show=showUnavailable??fitting.length===0;
+    unavailable.hidden=!model.filterEnd||!excluded.length;
+    unavailable.setAttribute('aria-pressed',String(show));
+    unavailable.textContent=(show?'Hide':'Show')+' unavailable parts'+(excluded.length?' ('+excluded.length+')':'');
+    const detail=filterTarget.querySelector('small');
+    detail.textContent=model.filterProblem||fitting.length+(fitting.length===1?' part fits':' parts fit');
+    for(const {item,fits,reason} of [...fitting,...excluded.filter(({item})=>show||item.kind===chosen)]){
+      root.append(cardFor(item.kind,item.part,item.tags,model,fits,reason));
     }
     if(!root.childElementCount)root.innerHTML='<p class="empty-parts">'+(model.filterEnd?'No parts in this filter fit the selected end.':'No parts match this filter.')+'</p>';
     root.scrollTop=y;

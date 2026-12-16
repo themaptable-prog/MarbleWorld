@@ -1,4 +1,4 @@
-import {parts, MARBLE_RADIUS, routingMarks, makePiece} from './world.js';
+import {parts, MARBLE_RADIUS, routingMarks, makePiece, localShape} from './world.js';
 import {machineFaces,trackSection,beltFaces,bumperFaces,liftPlatform,marblePosition,gatherMount} from './machine-geometry.js';
 
 const grooveWidth=.344, grooveDepth=.232;
@@ -202,7 +202,8 @@ function makeProgram(gl){
 }
 
 function meshKey(piece,detail){
-  return piece.kind+':'+(piece.kind==='fall'?piece.mask:0)+':'+(detail?1:0);
+  const variant=piece.kind==='fall'?piece.mask:piece.kind==='uCompactRamp'?piece.turnDrop??2:0;
+  return piece.kind+':'+variant+':'+(detail?1:0);
 }
 function markMesh(kind,exits,ccw,direction){
   const mesh=meshGeometry(),height=topSurface(kind,0);
@@ -240,7 +241,7 @@ function modelFor(key){
   if(kind==='dropMark')return markMesh('dropPoint',0,false,Number(direction));
   const part=parts[kind];
   return part.brick?blockMesh(kind,Number(mask),detail==='1'):
-    (part.branches??[part.points]).flatMap(path=>trackMesh(path,detail==='1',part.type==='loop'?'loop':part.type==='stackedTurn'?'stacked':null));
+    (part.branches??[localShape({kind,turnDrop:Number(mask)}).points]).flatMap(path=>trackMesh(path,detail==='1',part.type==='loop'?'loop':part.type==='stackedTurn'?'stacked':null));
 }
 
 export function createGpu(canvas){

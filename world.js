@@ -50,6 +50,19 @@ const track = (label,detail,color,points,from,to,cells)=>({label,detail,color,gr
 const brick = (label,detail,color,type,ports,points)=>({label,detail,color,group:'bricks',brick:true,type,cells:cell,ports,points});
 const starterPoints = line([-.22,0,.18],east);
 const catchPoints = line(west,[.12,0,-.085]);
+const compactTurnSections=[
+  line(west,[.5,0,0]),
+  arc(.5,.5,.5,-Math.PI/2,0),
+  line([1,.5,0],[1,1.5,0]),
+  arc(.5,1.5,.5,0,Math.PI/2),
+  line([.5,2,0],[-.5,2,0])
+];
+const compactTurnCells=[[0,0,0],[1,0,0],[1,1,0],[1,2,0],[0,2,0]];
+const compactTurn=flatten(...compactTurnSections);
+const gradedTurns=new Map([1,2,3].map(section=>[section,{
+  points:flatten(...compactTurnSections.map((path,i)=>i===section?descent(path):path.map(([x,y])=>[x,y,i<section?0:-1]))),
+  cells:compactTurnCells.flatMap(([x,y],i)=>i===section?[[x,y,0],[x,y,-1]]:[[x,y,i<section?0:-1]])
+}]));
 const stackedTurn=n=>Array.from({length:41},(_,i)=>{
   const angle=i*Math.PI/40;
   return [-.5+(n-.29)*Math.sin(angle),0,(Math.cos(angle)-1)*.5];
@@ -113,6 +126,9 @@ export const parts = {
   ramp2:track('Drop ramp ×2','Drops 1 level',colors[8],descent(flat(2)),0,2,bothLevels(row(2))),
   ramp3x2:track('Long ramp ×3','3 cells long · drops 2 levels',colors[8],longRamp(2),0,2,slopeCells(3,2)),
   ramp3:track('Steep ramp ×3','3 cells long · drops 3 levels',colors[8],longRamp(3),0,2,slopeCells(3,3)),
+  uCompact:track('U-turn','2 × 3 footprint · 5 cells',colors[4],compactTurn,0,0,compactTurnCells),
+  uCompactRamp:{...track('U-turn ramp','2 × 3 footprint · drops 1 layer',colors[9],gradedTurns.get(2).points,0,0,gradedTurns.get(2).cells),
+    settings:[choices('turnDrop','Drop location',2,[[1,'First turn'],[2,'Middle straight'],[3,'Second turn']])]},
   u2:track('U-turn ×2','1-cell lane spacing · 4 cells',colors[4],uturn(2),0,0,turnCells(2)),
   u3:track('U-turn ×3','1-cell lane spacing · 6 cells',colors[4],uturn(3),0,0,turnCells(3)),
   down:track('Special down','Stacked endpoints',colors[11],dropback,0,0,bothLevels([[0,0,0],[1,0,0],[0,1,0]])),
@@ -151,10 +167,12 @@ export const parts = {
   beltTurn:specialTrack('Conveyor climb turn','Powered uphill quarter turn · rises 1',colors[6],'belt',[climbingTurn],levelCells(cell,2),[
     {...p(west,0),role:'in'},{...p([0,.5,1],3),role:'out'}
   ]),
-  starter:{...brick('Marble starter','Gravity feed',colors[1],'starter',[p(east,2)],starterPoints),group:'special'},
+  starter:{...brick('Marble starter','Gravity feed',colors[1],'starter',[{...p(east,2),role:'out'}],starterPoints),group:'special'},
   dropPoint:{...brick('Marble drop point','Drops into open air',colors[0],'drop',[],[]),group:'special'},
-  catch:{...brick('Catch bowl','Collects marbles',colors[12],'catch',[p(west,0)],catchPoints),group:'special'}
+  catch:{...brick('Catch bowl','Collects marbles',colors[12],'catch',[{...p(west,0),role:'in'}],catchPoints),group:'special'}
 };
+// The earlier shapes retain their original IDs and footprints for courses already saved.
+for(const id of ['u2','u3','rampUL','rampUR','rampU3','stackedU2','stackedU3'])parts[id].legacy=true;
 parts.down.group='special';
 parts.rampUL.group='special';
 parts.rampUR.group='special';
@@ -200,7 +218,8 @@ export const worldPoint = (piece,point)=>{
   return [piece.x+x,piece.y+y,piece.z+1+point[2]];
 };
 export const key = (x,y,z)=>[x,y,z].map(v=>Math.round(v*1000)/1000).join(',');
-export const cellsFor = piece=>parts[piece.kind].cells.map(([x,y,z])=>{
+export const localShape=piece=>piece.kind==='uCompactRamp'?gradedTurns.get(optionValue(piece,'turnDrop')):parts[piece.kind];
+export const cellsFor = piece=>localShape(piece).cells.map(([x,y,z])=>{
   const [u,v]=rotate(x,piece.mirrored?-y:y,piece.r);return [u+piece.x,v+piece.y,z+piece.z];
 });
 export function active(piece,index){
@@ -214,7 +233,8 @@ export function active(piece,index){
 }
 export const portFor = (piece,index)=>{
   const port=parts[piece.kind].ports[index];
-  return {piece,index,at:worldPoint(piece,port.v),heading:headingFor(piece,port.heading),role:port.role,active:active(piece,index)};
+  const role=piece.kind==='redirect'&&!(piece.exits&(1<<index))?'in':port.role;
+  return {piece,index,at:worldPoint(piece,port.v),heading:headingFor(piece,port.heading),role,active:active(piece,index)};
 };
 export const portsFor = piece=>parts[piece.kind].ports.map((_,i)=>portFor(piece,i));
 export const makePiece=(id,kind,x,y,z,r=0)=>({id,kind,x,y,z,r,mask:15,ignoredPorts:0,exits:15,ccw:false,count:16,mirrored:false,dropDirection:-1,
@@ -269,14 +289,15 @@ export function blocked(piece,index,exclude=new Set()){
 }
 export function snapChoices(kind,target,variant={},endIndex=null) {
   const choices=[];
+  const base={...makePiece('preview',kind,0,0,0),...variant};
   for(let r=0;r<4;r++){
+    const rotated={...base,r};
     for(let i=0;i<parts[kind].ports.length;i++){
       if(endIndex!==null&&i!==endIndex)continue;
-      const port=parts[kind].ports[i];
-      const piece={...makePiece('preview',kind,0,0,0,r),...variant,r};
-      if(!active(piece,i)||!compatibleRoles(port,target)||rotation(headingFor(piece,port.heading)+2)!==target.heading)continue;
-      const [x,y,z]=worldPoint(piece,port.v);
-      [piece.x,piece.y,piece.z]=target.at.map((value,axis)=>Math.round(value-[x,y,z][axis]));
+      const from=portFor(rotated,i);
+      if(!from.active||!compatibleRoles(from,target)||rotation(from.heading+2)!==target.heading)continue;
+      const [x,y,z]=target.at.map((value,axis)=>Math.round(value-from.at[axis]));
+      const piece={...rotated,x,y,z};
       if(key(...portFor(piece,i).at)===key(...target.at))choices.push({piece,i});
     }
   }
@@ -398,7 +419,10 @@ export const routeFor = (piece,entry,exit,landing)=>{
     case 'fall':path=a?line(a,[0,0,-.14]):line([0,0,.12],[0,0,-.17]);break;
     case 'redirect':path=flatten(line(a??[0,0,.10],center),line(center,b??[0,0,-.04]));break;
     case 'dead':path=a?part.points:line([0,0,.10],west);break;
-    default:path=entry===1?[...part.points].reverse():part.points;
+    default:{
+      const points=localShape(piece).points;
+      path=entry===1?[...points].reverse():points;
+    }
   }
   return path.map(v=>worldPoint(piece,v));
 };
@@ -429,7 +453,7 @@ function landingRoutes(piece){
   if(type==='portalOut')return optionValue(piece,'portalIntake')!==1?[worldPoint(piece,[0,0,0])]:[];
   if(['fall','redirect','dead','catch'].includes(type))return [worldPoint(piece,[0,0,0])];
   if(['split','gather','elevator','loop','stackedTurn','belt','bumper'].includes(type))return [];
-  return (part.points??[]).map(point=>worldPoint(piece,point));
+  return (localShape(piece).points??[]).map(point=>worldPoint(piece,point));
 }
 export class Run {
   constructor(world,index,random=Math.random){

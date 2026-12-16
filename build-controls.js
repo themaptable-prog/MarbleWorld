@@ -23,14 +23,6 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
   ignore.type='button';ignore.className='button ignore-end';ignore.hidden=true;
   ignore.addEventListener('click',()=>game.toggleIgnoredEnd());
   overlay.append(ignore);
-  const moveEnd=document.createElement('button');
-  moveEnd.type='button';moveEnd.className='button move-end';moveEnd.hidden=true;
-  moveEnd.innerHTML=icon('connections')+'<span>Move by end</span>';
-  moveEnd.addEventListener('click',()=>{
-    const end=frame.ports.find(port=>port.filter);
-    if(end)game.chooseConnection(end.id,end.index);
-  });
-  overlay.append(moveEnd);
   const endpointNodes=new Map();
   const forwarded=new Set();
   let frame,session=null,cluster=null,gripKey='',dragHeight=0,obstacles=[];
@@ -139,7 +131,7 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
     if(frame.anchor&&!active)positions.push(frame.anchor);
     const groups=[];
     for(const item of raw){
-      const group=!item.source&&groups.find(entries=>!entries[0].source&&entries.length<6&&near(entries[0].point,item.point)<33);
+      const group=!item.source&&groups.find(entries=>!entries[0].source&&entries.length<6&&!!entries[0].reason===!!item.reason&&near(entries[0].point,item.point)<33);
       if(group)group.push(item);else groups.push([item]);
     }
     for(const group of groups){
@@ -153,34 +145,41 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
         button.type='button';button.className='port-button';
         const line=document.createElement('span');
         line.className='port-leader';line.setAttribute('aria-hidden','true');
+        const activate=target=>{
+          endpointWeb.close();cluster=null;
+          if(target.reason)game.explainTarget(target.targetKey);
+          else if(game.applyConnection(target.targetKey))hideParts();
+        };
         button.addEventListener('click',()=>{
           const {item,group,point}=node;
           if(group.length>1){
             cluster=key;
             endpointWeb.open({id:key,anchor:point,bounds:{top:88,bottom:48},actions:()=>group.map(target=>({
-              id:target.targetKey,label:'End '+(target.index+1),preview:active=>game.previewConnection(active?target.targetKey:null),title:'Snap to '+parts[target.kind].label+', end '+(target.index+1),icon:'connections',
-              run:()=>{endpointWeb.close();cluster=null;if(game.applyConnection(target.targetKey))hideParts();}
+              id:target.targetKey,label:'End '+(target.index+1),
+              preview:target.reason?undefined:active=>game.previewConnection(active?target.targetKey:null),
+              title:target.reason?target.label+' · '+target.reason:'Snap to '+parts[target.kind].label+', end '+(target.index+1),
+              icon:target.reason?'help':'connections',run:()=>activate(target)
             }))});
           }else if(item.source){
-            endpointWeb.close();cluster=null;if(game.chooseBoardEnd(item.id,item.index))showParts();
-          }else{
-            endpointWeb.close();cluster=null;if(game.applyConnection(item.targetKey))hideParts();
-          }
+            endpointWeb.close();cluster=null;
+            if(game.chooseBoardEnd(item.id,item.index)&&!game.state().snapSource)showParts();
+          }else activate(item);
         });
-        button.addEventListener('pointerenter',()=>{if(node.group.length===1&&!node.item.source)game.previewConnection(node.item.targetKey);});
+        button.addEventListener('pointerenter',()=>{if(node.group.length===1&&!node.item.source&&!node.item.reason)game.previewConnection(node.item.targetKey);});
         button.addEventListener('pointerleave',()=>game.previewConnection(null));
-        button.addEventListener('focus',()=>{if(node.group.length===1&&!node.item.source)game.previewConnection(node.item.targetKey);});
+        button.addEventListener('focus',()=>{if(node.group.length===1&&!node.item.source&&!node.item.reason)game.previewConnection(node.item.targetKey);});
         button.addEventListener('blur',()=>game.previewConnection(null));
         portLayer.append(line,button);node={button,line};endpointNodes.set(key,node);
       }
       Object.assign(node,{item,group,point});
       const {button,line}=node;
-      const state=item.source?(active||item.filter?'chosen':item.state):'available';
-      const label=multiple?group.length+' compatible connections':(item.source?'Connection on ':'Snap to ')+parts[item.kind].label+', end '+(item.index+1);
+      const state=item.source?(active||item.filter?'chosen':item.state):item.reason?'unavailable':'available';
+      const base=(item.source?'Connection on ':item.reason?'Check ':'Snap to ')+parts[item.kind].label+', end '+(item.index+1);
+      const label=multiple?group.length+(item.reason?' unavailable connections':' compatible connections'):base+(item.reason?' · '+item.reason:'');
       button.setAttribute('aria-label',label);button.title=label;
       if(button.dataset.state!==state||button.dataset.count!==String(group.length)){
         button.dataset.state=state;button.dataset.count=group.length;
-        button.innerHTML=multiple?String(group.length)+'<span class="web-dots" aria-hidden="true">•••</span>':icon(state==='joined'?'check':state==='blocked'?'close':state==='ignored'?'eyeOff':'connections');
+        button.innerHTML=multiple?String(group.length)+'<span class="web-dots" aria-hidden="true">•••</span>':icon(state==='joined'?'check':state==='blocked'?'close':state==='ignored'?'eyeOff':state==='unavailable'||state==='closed'?'help':'connections');
       }
       position(button,point);position(line,item.point);
       line.style.width=near(item.point,point)+'px';
@@ -202,7 +201,6 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
     const currentEnd=filtered??frame.ports.find(port=>port.id===end?.id&&port.index===end?.index);
     const canIgnore=['open','blocked','ignored'].includes(currentEnd?.state);
     ignore.hidden=!canIgnore;
-    moveEnd.hidden=!filtered||!!frame.tool?.armed;
     if(canIgnore){
       const label=currentEnd.state==='ignored'?'Restore end':'Ignore end';
       if(ignore.dataset.label!==label){
@@ -212,7 +210,6 @@ export function createBuildControls(scene,canvas,game,{icon,mode,paint,details,p
       const point=spread([currentEnd.point[0],currentEnd.point[1]-57],positions,116);
       position(ignore,point);positions.push(point);
     }
-    if(!moveEnd.hidden)position(moveEnd,spread([filtered.point[0],filtered.point[1]+57],positions,126));
     if(!frame.onScreen||frame.source||frame.filterEnd||frame.tool?.armed){
       grip.hidden=true;web.close();return;
     }

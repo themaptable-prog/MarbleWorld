@@ -584,10 +584,6 @@ dialog{max-width:min(530px,calc(100vw - 22px));width:100%;max-height:calc(100dvh
 .picker-rotation .button:first-child { border-radius:9px 0 0 9px; }
 .picker-rotation .button:last-child { border-radius:0 9px 9px 0;margin-left:-1px;min-width:32px; }
 .picker-message,.empty-parts { margin:0;color:var(--muted);font-size:12px; }
-.move-end {
-  position:absolute;transform:translate(-50%,-50%);z-index:5;
-  pointer-events:auto;min-height:43px;font-size:12px;white-space:nowrap;
-}
 .web-expander {
   position:absolute;z-index:1;transform:translate(-50%,-50%);
   display:grid;place-items:center;pointer-events:auto;
@@ -604,3 +600,24 @@ dialog{max-width:min(530px,calc(100vw - 22px));width:100%;max-height:calc(100dvh
   animation:delete-countdown 3s linear both;
 }
 @keyframes delete-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+.filter-readout { display:grid;gap:3px;min-width:0;overflow-wrap:anywhere; }
+.filter-readout small { font-size:11px;line-height:1.26;font-weight:650; }
+.unavailable-parts { align-self:flex-start;margin:0 2px 6px;padding-inline:8px;min-height:36px;font-size:12px; }
+.part-info .fit-reason { margin-top:3px;color:var(--ink);font-size:11px;font-weight:750; }
+.part-card:disabled:has(.fit-reason) { opacity:1;border-style:dashed;cursor:default; }
+.part-card:disabled:has(.fit-reason) img { opacity:.56; }
+.snap-panel {
+  position:absolute;z-index:6;top:86px;left:12px;width:min(285px,calc(100% - 25px));
+  padding:8px 10px;border:1px solid var(--line);border-radius:12px;
+  background:var(--paper);color:var(--ink);box-shadow:0 3px 12px #29375335;
+}
+.snap-panel-heading { display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px; }
+.snap-panel-heading strong { line-height:1.24; }
+.snap-panel-heading .button { min-width:34px;width:34px;min-height:34px;flex:none; }
+.snap-panel-heading svg { width:16px;height:16px; }
+.snap-panel small { display:block;font-size:12px;line-height:1.26;padding-block:3px; }
+.snap-panel-actions { display:flex;flex-wrap:wrap;gap:5px;margin-top:4px; }
+.snap-panel-actions .button { min-height:34px;font-size:11px;padding-inline:7px; }
+.snap-panel p { margin:7px 0 0;padding:7px;border-radius:6px;background:var(--selection);font-size:12px;line-height:1.3; }
+.port-button[data-state=unavailable],.port-button[data-state=closed] { background:#eff0f7;color:#505b7a;border-color:#8c97af; }
+@media(max-width:650px){.snap-panel { top:78px;width:min(250px,calc(100% - 18px)); }}

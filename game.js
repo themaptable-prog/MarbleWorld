@@ -1,4 +1,4 @@
-import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults} from './world.js';
+import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults, localShape, compatibleRoles, sideNames} from './world.js';
 import {Board, camera} from './render.js';
 import {sampleCourses} from './courses.js';
 
@@ -35,7 +35,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   const armed=()=>!!tool?.armed;
   let multi=false,batch=new Set(),copyGroup=null,groupDrag=null,brush=null,stroke=null;
   let cameraSwipe=null,touchPair=null;
-  let attachmentIndex=null,pieceDrag=null, snapSource=null, snapCandidates=[], snapHover=null, snapOwners=null;
+  let attachmentIndex=null,pieceDrag=null,snapSource=null,snapCandidates=[],snapHover=null,snapOwners=null;
+  let snapSession=null,inspectSnaps=false,snapNote='',previewReason='';
   let run=null, playing=false, complete=false, dirty=true, frameTime=0, framePending=false;
   let persistTimer, storageHealthy=true, touchArmed=false;
   const current=()=>map.byId.get(chosen);
@@ -98,7 +99,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     }
     if(filterEnd){
       const target=portByKey(filterEnd);
-      if(!target?.active)filterEnd=null;
+      if(!target)filterEnd=null;
     }
     if(tool?.end!=null)buildPickerTargets();
     batch=new Set([...batch].filter(id=>map.byId.has(id)));
@@ -119,7 +120,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(playing||!Object.hasOwn(parts,kind))return;
     clearConnection();batch.clear();multi=false;copyGroup=null;brush=null;
     tool={kind,r:rotation(options.r??0),option:0,anchorKey:'',variant:{...variant},end:options.end??null,armed:!!options.armed};
-    chosen=null;mouse=null;touchArmed=false;preview=null;hover=null;
+    chosen=null;mouse=null;touchArmed=false;preview=null;hover=null;previewReason='';
     updateUi();requestDraw();
   }
   function setToolArmed(value){
@@ -127,7 +128,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     tool.armed=value;
     if(!value){tool.end=null;tool.anchorKey='';clearConnection();}
     else if(tool.end!==null)buildPickerTargets();
-    mouse=null;preview=null;hover=null;touchArmed=false;
+    mouse=null;preview=null;hover=null;touchArmed=false;previewReason='';
     updateUi();requestDraw();
   }
   function chooseToolEnd(index){
@@ -168,7 +169,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     else {updateUi();requestDraw();}
   }
   function leaveTool(){
-    if(armed()&&!touchArmed){mouse=null;preview=null;hover=null;updateUi();requestDraw();}
+    if(armed()&&!touchArmed){mouse=null;preview=null;hover=null;previewReason='';updateUi();requestDraw();}
   }
   function portByKey(value){
     if(!value)return null;
@@ -178,45 +179,107 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function inBounds(piece){
     return [piece.x,piece.y,piece.z].every(n=>Math.abs(n)<=10000);
   }
+  const kindLabel=kind=>parts[kind].label;
+  function endDescription(port){
+    const role=port.role==='in'?'inlet':port.role==='out'?'outlet':'end';
+    return kindLabel(port.piece.kind)+' · '+sideNames[port.heading]+' '+role+' · layer '+(port.at[2]-1);
+  }
+  function pieceName(piece){return kindLabel(piece.kind)+' #'+piece.id;}
+  function closedReason(port){
+    switch(port.piece.kind){
+      case 'fall':return 'That shutter is closed in the part’s Options.';
+      case 'portalIn':return 'That side is inactive in the portal’s Entry setting.';
+      case 'portalOut':return 'That side is inactive in the portal’s Local entry or Release setting.';
+      case 'elevator':return 'The elevator uses a different upper exit.';
+      default:return 'This end is closed in the part’s settings.';
+    }
+  }
+  function targetFailure(target,source){
+    if(!target)return 'That end is no longer available.';
+    if(target.piece.id===source?.id)return 'This is another end on the same piece.';
+    if(!target.active)return closedReason(target);
+    const joined=connects(target,map);
+    if(joined)return joined.piece.id===source?.id?'These pieces are already joined at this end.':
+      'This end is already joined to '+pieceName(joined.piece)+'.';
+    if(!view.showIgnored&&(target.piece.ignoredPorts&(1<<target.index)))return 'This end was ignored. Reveal it using View → Show ignored ends.';
+    return '';
+  }
+  function planFailure(pieces,exclude=null,adding=pieces.length){
+    if(world.pieces.length+adding>MAX_PARTS)return 'This course has reached its piece limit.';
+    for(const item of pieces){
+      if(!inBounds(item))return 'The aligned position is outside the build grid.';
+      for(const cell of cellsFor(item)){
+        const occupant=map.cells.get(key(...cell));
+        if(occupant&&!exclude?.has(occupant.id))return 'Overlaps '+pieceName(occupant)+' at '+cell[0]+', '+cell[1]+' on layer '+cell[2]+'.';
+      }
+    }
+    return '';
+  }
   function placement(piece,variant,connection=null){
     const count=canReplicate(piece.kind)?clamp(Math.round(variant.repeat)||1,1,32):1;
     const end=connection===null?(variant.repeatEnd===0?0:1):1-connection;
     const pieces=[piece,...(count>1?replicateAlong(piece,end,count-1):[])];
-    return {
-      piece,pieces,
-      valid:world.pieces.length+pieces.length<=MAX_PARTS&&pieces.every(item=>inBounds(item)&&!blocked(item,map))
-    };
+    const reason=planFailure(pieces);
+    return {piece,pieces,valid:!reason,reason};
   }
-  function placementChoices(kind,target,variant={},ownEnd=null){
-    if(!target?.active||connects(target,map))return [];
+  function connectionChoices({kind,variant,ownEnd,source},target){
+    const failure=targetFailure(target,source);
+    const none=reason=>({options:[],reason});
+    if(failure)return none(failure);
     const {repeat,repeatEnd,...settings}=variant;
-    return snapChoices(kind,target,settings,ownEnd).map(({piece,i})=>({...placement(piece,variant,i),i}));
+    const sample={...makePiece('preview',kind,0,0,0),...settings};
+    const ends=portsFor(sample).filter(port=>ownEnd===null||port.index===ownEnd);
+    if(!ends.length)return none('This part has no side connection.');
+    const enabled=ends.filter(port=>port.active);
+    if(!enabled.length)return none(ownEnd===null?'All side connections are closed in the current settings.':closedReason(ends[0]));
+    if(!enabled.some(end=>compatibleRoles(end,target))){
+      const role=target.role==='out'?'outlets':'inlets';
+      return none('Both ends are '+role+'. Choose an '+(target.role==='out'?'inlet':'outlet')+' or a two-way end.');
+    }
+    const aligned=snapChoices(kind,target,settings,ownEnd);
+    if(!aligned.length)return none('The ends cannot meet at this grid position and height.');
+    const exclude=source?new Set([source.id]):null;
+    const plans=aligned.map(({piece,i})=>{
+      if(!source)return {...placement(piece,variant,i),i};
+      const proposal={...source,x:piece.x,y:piece.y,z:piece.z,r:piece.r};
+      const reason=planFailure([proposal],exclude,0);
+      return {piece:proposal,valid:!reason,reason,i};
+    });
+    const options=plans.filter(plan=>plan.valid);
+    return {options,reason:options.length?'':plans[0].reason};
   }
-  function toolSnaps(target){
-    return placementChoices(tool.kind,target,tool.variant,tool.end);
+  function toolConnections(target){
+    return connectionChoices({kind:tool.kind,variant:tool.variant,ownEnd:tool.end},target);
   }
-  function catalogueFits(kind,variant={},end=null){
-    if(!filterEnd)return true;
-    if(filterCache?.map!==map||filterCache.end!==filterEnd)filterCache={map,end:filterEnd,choices:new Map()};
+  function catalogueReason(kind,variant={},end=null){
+    if(!filterEnd)return '';
+    if(filterCache?.map!==map||filterCache.end!==filterEnd||filterCache.showIgnored!==view.showIgnored){
+      filterCache={map,end:filterEnd,showIgnored:view.showIgnored,choices:new Map()};
+    }
     const settings=parts[kind].settings?.map(({field})=>variant[field]);
-    const stamp=JSON.stringify([kind,variant.mirrored,variant.mask,variant.repeat,settings,end]);
+    const stamp=JSON.stringify([kind,variant.mirrored,variant.mask,variant.exits,variant.repeat,settings,end]);
     if(!filterCache.choices.has(stamp)){
-      filterCache.choices.set(stamp,placementChoices(kind,portByKey(filterEnd),variant,end).some(choice=>choice.valid));
+      filterCache.choices.set(stamp,connectionChoices({kind,variant,ownEnd:end},portByKey(filterEnd)).reason);
     }
     return filterCache.choices.get(stamp);
   }
+  const catalogueFits=(kind,variant,end)=>!catalogueReason(kind,variant,end);
   function updatePreview(){
+    previewReason='';
     if(!armed()||!mouse||!board.cam||playing){preview=null;hover=null;return;}
     const {kind,variant}=tool;
     hover=board.portAt(mouse.x,mouse.y);
     if(hover){
       const id=endKey(hover);
-      const choices=toolSnaps(hover).filter(option=>option.valid);
+      const {options:choices,reason}=toolConnections(hover);
       if(choices.length&&(!filterEnd||filterEnd===id)){
         if(tool.anchorKey!==id){tool.anchorKey=id;tool.option=Math.max(0,choices.findIndex(({piece})=>piece.r===tool.r));}
         preview={...choices[tool.option%choices.length],anchored:true};
         return;
       }
+      preview=null;tool.anchorKey='';
+      previewReason=filterEnd&&filterEnd!==id?'This part is currently being fitted to the selected board end.':reason;
+      return;
     }
     tool.anchorKey='';
     if(tool.end!==null||filterEnd){preview=null;return;}
@@ -232,13 +295,14 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const {repeat,repeatEnd,...settings}=variant;
     const piece={...makePiece('preview',kind,x,y,z,tool.r),...settings};
     preview={...placement(piece,variant),stack:!!stack};
+    previewReason=preview.reason;
   }
   function rotatePart(direction=1){
     if(playing)return;
     if(tool){
       touchArmed=false;
       if(tool.anchorKey&&hover){
-        const options=toolSnaps(hover).filter(option=>option.valid);
+        const {options}=toolConnections(hover);
         if(options.length)tool.option=(tool.option+direction+options.length)%options.length;
       }else tool.r=rotation(tool.r+direction);
       if(tool.end!==null)buildPickerTargets();
@@ -252,7 +316,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     edit(()=>{piece.r=proposal.r;},true);
   }
   function commitPlacement(plan){
-    if(!plan.valid){notice('Those pieces overlap or exceed the build limit.');return false;}
+    if(!plan.valid){notice(plan.reason||'That placement does not fit.');return false;}
     edit(()=>{
       const first=world.next;
       for(const piece of plan.pieces)world.pieces.push({...piece,id:world.next++});
@@ -262,7 +326,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     return true;
   }
   function place(){
-    if(!armed()||playing||!preview)return false;
+    if(!armed()||playing)return false;
+    if(!preview){if(previewReason)notice(previewReason);return false;}
     return commitPlacement(preview);
   }
   function mirrorPart(){
@@ -348,7 +413,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const center=[board.width*.5,board.height*.565];
     const before=camera(board.width,board.height,view);
     const piece=aroundPiece&&map.byId.get(focusId);
-    const points=piece&&parts[piece.kind].points;
+    const points=piece&&localShape(piece).points;
     const local=points?.[focusSample??Math.floor(points.length/2)]??[0,0,0];
     const target=piece?worldPoint(piece,local):[...before.unproject(...center,view.layer),view.layer];
     const projected=piece?before.project(target):center;
@@ -526,7 +591,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
         const before=touchPreviewSignature();
         mouse=at;updatePreview();
         if(event.pointerType==='touch'&&(!touchArmed||before!==touchPreviewSignature())){
-          touchArmed=true;
+          touchArmed=!!preview;
+          if(!preview&&previewReason)notice(previewReason);
           updateUi();requestDraw();
         }else place();
       }else selectPiece(board.at(at.x,at.y)?.id??null,event.clientX,event.clientY);
@@ -558,8 +624,10 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       canPlace:!!preview?.valid, anchored:!!preview?.anchored, touchArmed,
       canUndo:!playing&&history.length>0, canRedo:!playing&&future.length>0,
       playing, complete, panModifier:spaceHeld, dragging:dragged&&panning||!!pieceDrag?.moved,
-      filterEnd, filterLabel:filterEnd?parts[portByKey(filterEnd).piece.kind].label+' · End '+(portByKey(filterEnd).index+1):null,
-      snapSource, snapCount:availableSnaps().length,
+      filterEnd, filterLabel:filterEnd?endDescription(portByKey(filterEnd)):null,
+      filterProblem:filterEnd?targetFailure(portByKey(filterEnd),null):'',
+      snapSource,snapCount:availableSnaps().length,inspectSnaps,snapNote,previewReason:armed()?previewReason:'',
+
       run:run?{caught:run.caught,lost:run.lost}:null
     };
   }
@@ -635,13 +703,13 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function selectPiece(id,clientX,clientY){
     if(playing||armed()||multi||brush)return false;
     const piece=map.byId.get(id);
-    if(chosen!==id){clearConnection();attachmentIndex=null;}
+    if(chosen!==id){clearConnection();filterEnd=null;attachmentIndex=null;}
     if(piece){
       if(focusId!==piece.id)focusSample=null;
       focusId=piece.id;
       if(tool){tool=null;preview=null;hover=null;}
     }
-    const path=piece&&!parts[piece.kind].brick?parts[piece.kind].points:null;
+    const path=piece&&!parts[piece.kind].brick?localShape(piece).points:null;
     if(path&&Number.isFinite(clientX)&&board.cam){
       const at=pointerPosition({clientX,clientY});
       let nearest=Infinity;
@@ -700,11 +768,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
 
   function clearConnection(){
-    snapSource=null;snapCandidates=[];snapHover=null;snapOwners=null;
+    snapSource=null;snapCandidates=[];snapHover=null;snapOwners=null;snapSession=null;inspectSnaps=false;snapNote='';
   }
 
   function setFilterEnd(value){
-    filterEnd=value;preview=null;hover=null;touchArmed=false;
+    filterEnd=value;preview=null;hover=null;touchArmed=false;previewReason='';
     if(tool?.end!=null)buildPickerTargets();
     else clearConnection();
     updateUi();requestDraw();
@@ -712,67 +780,72 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function chooseBoardEnd(id,portIndex){
     if(playing||multi||brush)return false;
     const value=id+':'+portIndex,target=portByKey(value);
-    if(!target?.active)return false;
-    if(snapOwners?.has(value)&&tool?.end!=null&&applyConnection(value))return false;
-    if(armed()&&(!filterEnd||filterEnd===value)&&tool.end===null){
-      const options=toolSnaps(target).filter(option=>option.valid);
-      const plan=options.find(option=>option.piece.r===tool.r)??options[0];
-      if(plan&&commitPlacement(plan))return false;
+    if(!target)return false;
+    if(snapSource&&!snapSource.picker&&snapSource.id===id&&snapSource.index===portIndex){
+      cancelConnection();return false;
     }
+    if(snapSession?.source&&snapSession.source.id===id){cancelConnection();return false;}
+    if(snapOwners?.has(value)&&applyConnection(value))return false;
+    if(armed()){
+      const {options,reason}=toolConnections(target);
+      const plan=options.find(option=>option.piece.r===tool.r)??options[0];
+      if(plan&&(!filterEnd||filterEnd===value)&&commitPlacement(plan))return false;
+      previewReason=filterEnd&&filterEnd!==value?'This part is being fitted to the selected board end.':reason;
+      if(previewReason)notice(previewReason);
+      updateUi();return false;
+    }
+    if(!selectPiece(id))return false;
     focusId=id;focusSample=null;
-    if(filterEnd===value){setFilterEnd(null);return false;}
-    if(!armed()&&tool?.end==null)selectPiece(id);
-    setFilterEnd(value);
+    filterEnd=value;
+    if(!target.active||(!view.showIgnored&&portDisplayState(target,map)==='ignored')){
+      clearConnection();snapNote=targetFailure(target,null);
+      updateUi();requestDraw();return true;
+    }
+    const variant=Object.fromEntries((parts[target.piece.kind].settings??[]).map(({field})=>[field,target.piece[field]]));
+    Object.assign(variant,{mirrored:target.piece.mirrored,mask:target.piece.mask,exits:target.piece.exits});
+    startSnap({kind:target.piece.kind,variant,ownEnd:portIndex,source:target.piece},{
+      id,index:portIndex,at:target.at,state:portDisplayState(target,map),label:endDescription(target)
+    });
+    updateUi();requestDraw();
     return true;
   }
-  function buildPickerTargets(){
+  function startSnap(spec,origin){
+    snapSession=spec;snapSource=origin;snapHover=null;snapNote='';
     const candidates=[];
-    const entries=filterEnd?[[portByKey(filterEnd)]]:map.ports.values();
+    const preferred=spec.source?.r??tool?.r??0;
+    const filter=filterEnd&&!spec.source;
+    const entries=filter?[[portByKey(filterEnd)]]:map.ports.values();
+    const distance=piece=>Math.min(rotation(piece.r-preferred),rotation(preferred-piece.r));
     for(const ports of entries)for(const target of ports){
-      if(!target?.active||connects(target,map))continue;
-      const options=toolSnaps(target).filter(choice=>choice.valid);
-      const plan=options.find(choice=>choice.piece.r===tool.r)??options[0];
-      if(plan)candidates.push({
-        key:endKey(target),at:target.at,plan,owner:target.piece.id,
-        kind:target.piece.kind,index:target.index,ignored:portDisplayState(target,map)==='ignored'
+      const {options}=connectionChoices(spec,target);
+      if(!options.length)continue;
+      options.sort((a,b)=>distance(a.piece)-distance(b.piece));
+      const plan=options[0];
+      candidates.push({
+        key:endKey(target),at:target.at,plan:spec.source?null:plan,proposal:spec.source?plan.piece:null,
+        owner:target.piece.id,kind:target.piece.kind,index:target.index,
+        ignored:portDisplayState(target,map)==='ignored'
       });
     }
-    snapSource={picker:true,index:tool.end};
     snapCandidates=candidates;snapOwners=new Map(candidates.map(candidate=>[candidate.key,candidate]));
-    snapHover=null;
   }
-  function chooseConnection(id,portIndex){
-    if(playing||armed()||multi||brush)return;
-    if(snapSource?.id===id&&snapSource.index===portIndex){
-      cancelConnection();return;
-    }
-    if(!selectPiece(id))return;
-    filterEnd=null;
-    const source=current();
-    const own=parts[source.kind].ports[portIndex]&&portFor(source,portIndex);
-    if(!own?.active||(!view.showIgnored&&portDisplayState(own,map)==='ignored'))return;
-    const exclude=new Set([id]), candidates=[];
-    const variant=Object.fromEntries((parts[source.kind].settings??[]).map(({field})=>[field,source[field]]));
-    Object.assign(variant,{mirrored:source.mirrored,mask:source.mask});
-    for(const entries of map.ports.values()){
-      for(const target of entries){
-        if(!target.active||target.piece.id===id)continue;
-        const joined=connects(target,map);
-        if(joined&&joined.piece.id!==id)continue;
-        const options=snapChoices(source.kind,target,variant,portIndex)
-          .map(({piece})=>({...source,x:piece.x,y:piece.y,z:piece.z,r:piece.r}))
-          .filter(piece=>[piece.x,piece.y,piece.z].every(n=>Math.abs(n)<=10000)&&!blocked(piece,map,exclude));
-        const distance=piece=>Math.min(rotation(piece.r-source.r),rotation(source.r-piece.r));
-        options.sort((a,b)=>distance(a)-distance(b));
-        const proposal=options.find(piece=>['x','y','z','r'].some(axis=>piece[axis]!==source[axis]));
-        if(proposal)candidates.push({key:target.piece.id+':'+target.index,at:target.at,proposal,owner:target.piece.id,kind:target.piece.kind,index:target.index,ignored:portDisplayState(target,map)==='ignored'});
-      }
-    }
-    snapSource={id,index:portIndex,at:own.at,state:portDisplayState(own,map)};
-    snapCandidates=candidates;snapOwners=new Map(candidates.map(candidate=>[candidate.key,candidate]));
-    snapHover=null;updateUi();requestDraw();
+  function buildPickerTargets(){
+    startSnap({kind:tool.kind,variant:tool.variant,ownEnd:tool.end},{
+      picker:true,index:tool.end,label:kindLabel(tool.kind)+' · end '+(tool.end+1)
+    });
   }
-
+  function inspectTargets(value){
+    inspectSnaps=value;
+    if(!value)snapNote='';
+    updateUi();requestDraw();
+  }
+  function explainTarget(candidateKey){
+    if(!snapSession)return;
+    const target=portByKey(candidateKey);
+    const {reason}=connectionChoices(snapSession,target);
+    snapNote=reason?(target?endDescription(target)+' · ':'')+reason:'';
+    updateUi();requestDraw();
+  }
   function availableSnaps(){
     return view.showIgnored?snapCandidates:snapCandidates.filter(target=>!target.ignored);
   }
@@ -805,7 +878,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const {x,y,z,r}=candidate.proposal;
     edit(()=>{
       Object.assign(piece,{x,y,z,r});
-      delete piece.liftParent;
+      delete piece.liftParent;filterEnd=null;
     },true);
     return true;
   }
@@ -820,7 +893,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
 
   function interactionScene(effects){
     const cam=board.cam;
-    if(!cam||playing||multi||brush)return {width:board.width,height:board.height,ports:[],targets:[]};
+    if(!cam||playing||multi||brush)return {width:board.width,height:board.height,ports:[],targets:[],available:0,moreUnavailable:false};
     const selected=current();
     const onScreen=([x,y])=>x>-12&&y>-12&&x<board.width+12&&y<board.height+12;
     const portPosition=at=>cam.project([at[0],at[1],at[2]+.11]);
@@ -832,13 +905,14 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       ?[filterPort.piece]:selected?[selected]:view.connections?visible:[];
     for(const piece of portPieces){
       for(const port of portsFor(piece)){
-        if(!port.active||(filterPort&&port.index!==filterPort.index))continue;
+        if((!port.active&&!selected)||(filterPort&&port.index!==filterPort.index))continue;
         const state=portDisplayState(port,map);
         const site=key(...port.at);
         if((state==='ignored'&&!view.showIgnored)||(!selected&&(state==='joined'||seenSites.has(site))))continue;
         const point=portPosition(port.at);
         if(onScreen(point)){
-          ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state,filter:filterEnd===endKey(port)});
+          ports.push({id:piece.id,index:port.index,kind:piece.kind,point,state,
+            label:endDescription(port),reason:port.active?'':closedReason(port),filter:filterEnd===endKey(port)});
           seenSites.add(site);
         }
       }
@@ -846,9 +920,34 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const targets=availableSnaps().filter(target=>visibleIds.has(target.owner)).map(target=>({
       key:target.key,kind:target.kind,index:target.index,point:portPosition(target.at)
     })).filter(target=>onScreen(target.point));
+    const available=targets.length;
+    let moreUnavailable=false;
+    if(inspectSnaps&&snapSession){
+      const sites=new Map();
+      for(const piece of visible){
+        if(piece.id===snapSession.source?.id)continue;
+        if(!snapSession.source&&filterEnd&&piece.id!==portByKey(filterEnd)?.piece.id)continue;
+        for(const port of portsFor(piece)){
+          const id=endKey(port);
+          if(snapOwners?.has(id)||(!snapSession.source&&filterEnd&&id!==filterEnd))continue;
+          if(port.active&&!view.showIgnored&&portDisplayState(port,map)==='ignored')continue;
+          const point=portPosition(port.at);
+          if(!onScreen(point))continue;
+          const site=key(...port.at);
+          if(!sites.has(site)||port.active)sites.set(site,{port,point});
+        }
+      }
+      const nearCentre=({point})=>Math.hypot(point[0]-board.width*.5,point[1]-board.height*.5);
+      const nearby=[...sites.values()].sort((a,b)=>nearCentre(a)-nearCentre(b));
+      moreUnavailable=nearby.length>28;
+      for(const {port,point} of nearby.slice(0,28)){
+        const {reason}=connectionChoices(snapSession,port);
+        if(reason)targets.push({key:endKey(port),kind:port.piece.kind,index:port.index,point,label:endDescription(port),reason});
+      }
+    }
     const visual=selected?(effects.pieces.get(selected.id)??selected):null;
     const angle=(visual?.visualRotation??visual?.r??0)*Math.PI/2;
-    const definition=visual&&parts[visual.kind];
+    const definition=visual&&localShape(visual);
     const points=definition?.points;
     const middle=points?.[selected&&attachmentIndex!==null?attachmentIndex:Math.floor(points.length/2)]??[0,0,0];
     const anchor=visual&&cam.project([
@@ -858,7 +957,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     ]);
     return {
       width:board.width,height:board.height,selected,anchor,tool,
-      ports,targets, filterEnd, source:snapSource?.picker?null:snapSource,
+      ports,targets,available,moreUnavailable,filterEnd, source:snapSource?.picker?null:snapSource,
       dragging:!!pieceDrag?.moved||!!dragPlan, onScreen:anchor?onScreen(anchor):false
     };
   }
@@ -1015,10 +1114,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       visibilityMotion=motion.matches?null:tween(from,alpha[value],now,220);
     }
     view[name]=value;
-    if(name==='showIgnored'&&!value){
-      if(filterEnd&&portDisplayState(portByKey(filterEnd),map)==='ignored')setFilterEnd(null);
-      if(snapSource?.state==='ignored')clearConnection();
-      else snapHover=null;
+    if(name==='showIgnored'){
+      if(!value&&filterEnd&&portDisplayState(portByKey(filterEnd),map)==='ignored')cancelConnection();
+      else if(snapSession)startSnap(snapSession,snapSource);
     }
     updateUi();requestDraw();deferSave();
   }
@@ -1040,6 +1138,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     else if(field==='dropDirection'&&type==='drop')value=clamp(Math.round(value)||0,-1,3);
     else value=normalizeSetting(piece.kind,field,value);
     if(value===undefined)return undefined;
+    if(field==='turnDrop'&&blocked({...piece,turnDrop:value},map,new Set([piece.id]))){
+      notice('That drop location overlaps another piece.');return piece[field];
+    }
     if(piece[field]!==value)edit(()=>{piece[field]=value;});
     return piece[field];
   }
@@ -1121,10 +1222,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     turnCamera:turn,
     toggleTop:()=>setCamera(()=>{view.top=!view.top;}),
     fadeAbove:()=>setViewOption('above',view.above==='transparent'?previousAbove:'transparent'),
-    pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,toolAt,leaveTool,changeToolVariant,setToolArmed,chooseToolEnd,catalogueFits,
+    pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,toolAt,leaveTool,changeToolVariant,setToolArmed,chooseToolEnd,catalogueFits,catalogueReason,
     toggleMulti,rotateBatch,deleteBatch,colorBatch,startCopy,setBrush,
     beginPieceDrag,movePieceDrag,finishPieceDrag,
-    chooseBoardEnd,clearFilter:()=>setFilterEnd(null),chooseConnection,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
+    chooseBoardEnd,clearFilter:()=>{if(snapSession?.source)cancelConnection();else setFilterEnd(null);},
+    inspectTargets,explainTarget,previewConnection,applyConnection,cancelConnection,toggleIgnoredEnd,
     paint,configure,updateGuides,linkPortals,changeSets,save,openSaved,
     setTheme:theme=>{if(['clouds','construction','laser'].includes(theme)&&theme!==world.theme)edit(()=>{world.theme=theme;});},
     rename:name=>{if(typeof name==='string'&&name.trim()&&name.trim()!==title)edit(()=>{title=name.trim().slice(0,60);});},

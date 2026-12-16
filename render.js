@@ -1,5 +1,5 @@
 import {createGpu, marbleElevation} from './gpu-render.js';
-import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS, routingMarks } from './world.js';
+import { parts, worldPoint as gridPoint, cellsFor, portFor, portsFor, connects, portDisplayState, active, pieceColor, rotate, clamp, key, MARBLE_RADIUS, routingMarks, localShape } from './world.js';
 import {machineFaces,verticalFaces,liftPlatform,gatherMount,beltFaces,bumperFaces,marblePosition} from './machine-geometry.js';
 
 function worldPoint(piece,point){
@@ -374,7 +374,7 @@ function glass(c,x,y,r,color){
   c.save();c.translate(x-r*.34,y-r*.43);c.rotate(-.55);
   ellipse(c,0,0,r*.32,r*.155,'#ffffffe8');c.restore();
 }
-const trackPaths=piece=>parts[piece.kind].branches??[parts[piece.kind].points];
+const trackPaths=piece=>{const shape=localShape(piece);return shape.branches??[shape.points];};
 function brickTop(piece){
   const size=parts[piece.kind].plateSize;
   if(!size)return brickHull;
@@ -528,7 +528,7 @@ function drawFocusGuides(c,cam,focus){
 function framePiece(c,cam,piece,state,guideColor){
   const color=guideColor??(state==='invalid'?'#d93559':state==='preview'?'#6b5fea':'#6549db');
   c.save();c.lineJoin='round';c.setLineDash(state==='selected'?[]:[5,4]);
-  for(const [x,y,z] of parts[piece.kind].cells){
+  for(const [x,y,z] of localShape(piece).cells){
     const h=parts[piece.kind].brick?z-.986:z+.01;
     const corners=[[-.46,-.46],[.46,-.46],[.46,.46],[-.46,.46]].map(([u,v])=>cam.project(worldPoint(piece,[x+u,y+v,h])));
     polygon(c,corners,state==='invalid'?'#f34b702c':undefined,color,state==='selected'?2.5:1.8);
@@ -803,7 +803,7 @@ export class Board {
           if(state==='closed'||(state==='ignored'&&!view.showIgnored))continue;
           const point=cam.project([port.at[0],port.at[1],port.at[2]+.115]);
           const mark=port.at.join(',');
-          if(view.placing&&state!=='joined')this.targets.push({port,state,point});
+          if(view.placing)this.targets.push({port,state,point});
           if(!(view.connections||view.placing&&state!=='joined')||seen.has(mark))continue;
           seen.add(mark);marker(c,point,state,cam.scale,port.piece.id===hoverPort?.piece.id&&port.index===hoverPort.index);
         }
