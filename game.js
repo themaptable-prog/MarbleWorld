@@ -19,11 +19,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   let map=indexes(world.pieces), title=typeof cached?.title==='string'?cached.title:'Cloud Run';
   let saves=loadStorage(libraryKey,[]);
   if(!Array.isArray(saves))saves=[];
-  const view={layer:0,showPlane:true,cameraMode:'angled',rotation:0,yaw:0,pitch:0,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,...layerGuideDefaults,scale:58,panX:0,panY:0,placing:false};
+  const view={layer:0,showPlane:true,cameraMode:'angled',rotation:0,yaw:0,pitch:0,invertOrbitX:true,invertOrbitY:false,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,...layerGuideDefaults,scale:58,panX:0,panY:0,placing:false};
   const preferences=cached?.view;
   if(preferences){
     if(Number.isInteger(preferences.layer))view.layer=clamp(preferences.layer,-10000,10000);
-    for(const k of ['showPlane','connections','showIgnored','guideUp','guideDown','alignmentGuides','highlightLayer'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    for(const k of ['showPlane','connections','showIgnored','guideUp','guideDown','alignmentGuides','highlightLayer','invertOrbitX','invertOrbitY'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
     if(['angled','top','side'].includes(preferences.cameraMode))view.cameraMode=preferences.cameraMode;
     else if(preferences.cameraMode==='free'&&Number.isFinite(preferences.yaw)&&Number.isFinite(preferences.pitch)){
       view.cameraMode='free';view.yaw=wrapYaw(preferences.yaw);view.pitch=clampPitch(preferences.pitch);
@@ -60,9 +60,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function storeWorld(){
     clearTimeout(persistTimer);
     try{
-      const {layer,showPlane,cameraMode,rotation,yaw,pitch,above,below,support,upperPlane,lowerPlane,connections,showIgnored,
+      const {layer,showPlane,cameraMode,rotation,yaw,pitch,invertOrbitX,invertOrbitY,above,below,support,upperPlane,lowerPlane,connections,showIgnored,
         guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}=view;
-      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,cameraMode,rotation,yaw,pitch,above,below,support,upperPlane,lowerPlane,connections,showIgnored,guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}}));
+      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,cameraMode,rotation,yaw,pitch,invertOrbitX,invertOrbitY,above,below,support,upperPlane,lowerPlane,connections,showIgnored,guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}}));
       storageHealthy=true;
     }catch{
       if(storageHealthy)notice('Autosave is unavailable. Export to save a copy.');
@@ -421,24 +421,30 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     return piece?[piece.x,piece.y,piece.z]:cameraAnchor;
   }
   function cameraPivot(){
-    const center=[board.width*.5,board.height*.565];
+    const center=[board.width*.5,board.height*.5];
     const before=camera(board.width,board.height,view);
-    const piece=map.byId.get(focusId);
+    const piece=current();
     if(piece){
       const points=localShape(piece).points;
-      const target=worldPoint(piece,points?.[focusSample??Math.floor(points.length/2)]??[0,0,0]);
+      const sample=focusId===piece.id?focusSample:null;
+      const target=worldPoint(piece,points?.[sample??Math.floor(points.length/2)]??[0,0,0]);
       const screen=before.project(target);
-      if(screen[0]>24&&screen[0]<board.width-24&&screen[1]>24&&screen[1]<board.height-24)return {target,screen};
+      if(screen[0]>=0&&screen[0]<=board.width&&screen[1]>=0&&screen[1]<=board.height)return {target,screen};
+    }
+    const closest=board.closestPieceToCenter();
+    if(closest&&map.byId.has(closest.id)){
+      return {target:closest.target,screen:before.project(closest.target),fallbackId:closest.id};
     }
     return {target:before.placement(...center,view.layer,depthAnchor()),screen:center};
   }
-  function setCamera(change,{target,screen}=cameraPivot(),live=false){
+  function setCamera(change,{target,screen,fallbackId}=cameraPivot(),live=false){
     change();touchArmed=false;
     if(board.width&&board.height){
       const updated=camera(board.width,board.height,view).project(target);
       view.panX+=screen[0]-updated[0];view.panY+=screen[1]-updated[1];
     }
     cameraAnchor=target;
+    if(fallbackId!==undefined){focusId=fallbackId;focusSample=null;}
     preview=null;hover=null;
     if(!live){updateUi();deferSave();}
     requestDraw();
@@ -450,6 +456,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       view.yaw=wrapYaw(yaw+dx*.008);
       view.pitch=clampPitch(pitch+dy*.008);
     },pivot,live);
+  }
+  function dragOrbit(dx,dy,pivot){
+    orbit(view.invertOrbitX?-dx:dx,view.invertOrbitY?-dy:dy,pivot);
   }
   function fit(){
     board.size();
@@ -560,7 +569,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
           view.panX+=next.x-pinch.x;view.panY+=next.y-pinch.y;
           mouse=null;preview=null;
         }else if(touchPair.mode==='orbit'){
-          orbit(next.x-pinch.x,next.y-pinch.y,touchPair.pivot);
+          dragOrbit(next.x-pinch.x,next.y-pinch.y,touchPair.pivot);
         }
       }
       pinch=next;pointerMoved=true;requestDraw();return;
@@ -570,7 +579,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       const previous=orbitDrag.moved?pointer.last:pointer.start;
       if(orbitDrag.moved||Math.hypot(at.x-previous.x,at.y-previous.y)>4){
         orbitDrag.moved=true;
-        orbit(at.x-previous.x,at.y-previous.y,orbitDrag.pivot);
+        dragOrbit(at.x-previous.x,at.y-previous.y,orbitDrag.pivot);
       }
       pointer.last=at;
       return;
@@ -1161,6 +1170,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       showPlane:[true,false],
       connections:[true,false],
       showIgnored:[true,false],
+      invertOrbitX:[true,false],invertOrbitY:[true,false],
       guideUp:[true,false],guideDown:[true,false],alignmentGuides:[true,false],highlightLayer:[true,false],
       guideLength:Array.from({length:12},(_,i)=>i+1),
       support:['inherit','solid','dim','transparent','outline','hidden'],

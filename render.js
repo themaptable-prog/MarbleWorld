@@ -1057,6 +1057,17 @@ export class Board {
     this.pickCache={hit:this.hit,grid};
     return grid;
   }
+  closestPieceToCenter(){
+    const cx=this.width*.5,cy=this.height*.5;
+    let closest,distance=Infinity;
+    for(const item of this.hit){
+      const {x,y}=item;
+      if(x<0||x>this.width||y<0||y>this.height)continue;
+      const next=(x-cx)**2+(y-cy)**2;
+      if(next<=distance){closest=item;distance=next;}
+    }
+    return closest?{id:closest.piece.id,target:centerOf(closest.visual)}:null;
+  }
   at(x,y){
     if(!this.cam)return undefined;
     const bucket=this.pickGrid().get(Math.floor(x/64)+':'+Math.floor(y/64))??[];

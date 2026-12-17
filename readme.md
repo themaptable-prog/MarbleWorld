@@ -46,7 +46,8 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 - Turn on **Multi-select** in the bottom dock and tap pieces to select them. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
 - Use the **Paint brush** in Parts. Tap to paint one piece or drag across several. Undo reverts the entire stroke.
 - Right-drag, Alt-drag, or drag with two fingers to orbit freely. The arrow keys orbit when the board has keyboard focus. Drag empty space, middle-drag, or hold Space and drag to pan. Scroll or pinch to zoom.
-- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows, Q/E and a right-click turn the current view by 90°. Orbiting and snapping keep the last visible piece you interacted with in focus.
+- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows, Q/E and a right-click turn the current view by 90°. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
+- **View → Camera settings** saves separate inversion controls for left/right and up/down orbit dragging. Left/right inversion starts on and up/down inversion starts off.
 - In a side view, the grid shows height. Free placement on that grid uses the depth of the last piece you interacted with, or the centre of the build at first. Dragging a placed piece stays on its layer. Connection snapping works from any view.
 - **Go to layer** shows five levels in either direction. It recentres after each adjustment. **Visibility** styles parts above and below, unused support bricks, and the optional guides one level up and down.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.

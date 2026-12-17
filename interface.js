@@ -121,6 +121,7 @@ const markup=`
                     <option value="side-3">West side</option>
                   </optgroup>
                 </select></label>
+                <button id="cameraSettings" class="button" data-icon="tune">Camera settings</button>
                 <button id="fitBuild" class="button" data-icon="frame">Fit build</button>
                 <label class="panel-check"><input type="checkbox" id="showIgnored"> Show ignored ends</label>
                 <label class="panel-select">Action layout<select id="actionLayout"></select></label>
@@ -219,6 +220,14 @@ export function mountInterface(root){
   }
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
   const optionList=(options,value)=>options.map(([v,label])=>'<option value="'+escapeText(v)+'"'+(v===value?' selected':'')+'>'+escapeText(label)+'</option>').join('');
+  function showCameraSettings(){
+    const {view}=game.state();
+    const axes=[['invertOrbitX','Invert left/right drag'],['invertOrbitY','Invert up/down drag']];
+    const fields=axes.map(([id,label])=>
+      '<label class="field inline">'+label+'<input type="checkbox" id="'+id+'"'+(view[id]?' checked':'')+'></label>');
+    showDialog('Camera settings','<div class="fields">'+fields.join('')+'</div>');
+    for(const [id] of axes)$(id).onchange=event=>game.setViewOption(id,event.target.checked);
+  }
   function showLayers(){
     const {view,world,playing}=game.state();
     const options=[['solid','Full colour'],['dim','Dimmed'],['transparent','Transparent'],['outline','Dashed outlines'],['hidden','Hidden']];
@@ -642,6 +651,7 @@ export function mountInterface(root){
       const [mode,side]=event.target.value.split('-');
       game.setCameraMode(mode,Number(side));
     });
+    bind('cameraSettings',showCameraSettings);
     bind('fitBuild',game.fit);
     bind('zoomIn',()=>game.zoom(1.25));bind('zoomOut',()=>game.zoom(.8));
     bind('layerUp',()=>game.setLayer(game.state().view.layer+1));
