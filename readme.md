@@ -42,7 +42,9 @@ The included interface lives in `interface.js` and `interface.css`. The controll
 
 ## Action webs
 
-In the game, open **View** and select **Orbit** or **Reach fan** under **Action layout**. Both support tapping an action and holding the piece while sliding to an action. A dotted button opens another set of choices.
+Select a piece, then tap it again, hold it, or use the chevron on its Move handle to open its actions. You can also double-tap the piece. On desktop, right-click anywhere on the board with an active piece to open its actions at the pointer. On touch, tap with two fingers to open them between your fingers. The Move handle stays on the piece. The chevron on an action opens its additional choices.
+
+Use **View → Display → Show part menu on selection** to open actions on the first tap. **Action layout** offers **Orbit** and **Reach fan**. Both let you hold the piece and slide to an action.
 
 - `build-controls.js` maps board gestures to piece and connection commands.
 - `marking-menu.js` renders and operates the shared action web, and `control-layouts.js` supplies its positioning layouts.
@@ -65,7 +67,7 @@ Use **Courses** in the header to open a world. Export the current board from **M
 - Turn on **Multi-select** in the bottom dock and tap pieces to select them. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
 - Use the **Paint brush** in Parts. Tap to paint one piece or drag across several. Undo reverts the entire stroke.
 - Right-drag, Alt-drag, or drag with two fingers to orbit freely. The arrow keys orbit when the board has keyboard focus. Drag empty space, middle-drag, or hold Space and drag to pan. Scroll or pinch to zoom.
-- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows, Q/E and a right-click turn the current view by 90°. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
+- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows and Q/E turn the current view by 90°. With no piece selected, a right-click or two-finger tap also turns the camera. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
 - **View → Camera settings** saves separate inversion controls for left/right and up/down orbit dragging. Left/right inversion starts on and up/down inversion starts off.
 - In a side view, the grid shows height. Free placement on that grid uses the depth of the last piece you interacted with, or the centre of the build at first. Dragging a placed piece stays on its layer. Connection snapping works from any view.
 - The rightmost slider controls the active build layer. Use its number field for an exact height or tap the layer icon to collapse the slider. Snap connections and mounting seats determine their own placement heights.
@@ -95,7 +97,7 @@ Click the selected card in **Parts** again to close it and disengage placement. 
 ## Layers and visibility
 
 - Resize **View** or **Layers** with the corner grip. The grip also accepts arrow keys. Each section opens and closes independently.
-- **Layers → Guides** controls vertical guides above and below parts, guide length, row and column alignment, and top and bottom highlighting. Highlighting follows the selected piece's layer or the active build layer.
+- **Layers → Guides** controls vertical guides above and below the active piece, guide length, row and column alignment, and top and bottom highlighting. Highlighting follows the selected piece's layer or the active build layer.
 - **Layers → Visibility** sets the style and opacity separately for pieces above, below, and unused support bricks. **Transparent** uses alpha blending. **Dithered** uses the original stippled rendering in WebGL and uses opacity in Canvas 2D.
 - **Layers → Placement plane** offers a solid grid, a grid only, or no plane. **Block below** clips at the active layer floor, **Block above** clips at its ceiling, and **Active layer only** applies both cuts. The adjacent-layer guides have separate styles.
 - In an exact side view, free placement uses the height you click. In angled and top-down views, the slider sets the height for free placement.
