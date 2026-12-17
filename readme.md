@@ -14,7 +14,7 @@ The checked-in index supports local previews and plain static hosting. To regene
 
 ## Worlds and parts
 
-- **Courses** lists local saves, samples, part demos and published submissions. Search by name or part, filter by group, and sort by name or piece count.
+- **Main menu → World** lists local saves, samples, part demos and published submissions. Search by name or part, filter by group, and sort by name or piece count.
 - **Hide** removes a published world from your list. Open **Hidden** to restore one or all. Local saves have a two-press delete. The current board and the exported files are independent of the list.
 - Put submitted exports in `worlds/submissions/`. The Pages workflow indexes added, renamed and removed files at publish time.
 - **Terrace Relay**, **Switchback Park**, and **Junction Works** contain 144, 280, and 480 pieces with four, five, and six launch points. **Demo 01** combines the straight and simple curved parts. The subsequent numbered demos each focus on one part. Earlier samples remain in the list.
@@ -56,7 +56,7 @@ Use **View → Display → Show part menu on selection** to open actions on the 
 
 To hide an unused marker, tap the end and select **Ignore end**. Turn on **View → Show ignored ends** to see that marker again or use **Restore end**. The ignored flag is saved with the piece and controls its marker. A physically joined end is still displayed as a small dot.
 
-Use **Courses** in the header to open a world. Export the current board from **Main menu → World** to share it or back it up.
+Use **Main menu → World** to open, rename and save, import or export a world. The header displays the current world and run result.
 
 - Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. Tapping a placed end shows green destinations for that piece and also filters Parts. Choose a green destination to move and rotate the placed piece. To add a part instead, pick a card from the filtered list.
 - Configure the part in **Parts** before placing it. On desktop, select a part, move the pointer out of the picker and click the board. Returning to the picker disarms placement until you click the part again. On touch, choose a part and tap the board twice to place it in a free cell, or tap a green connection to snap directly.
@@ -108,6 +108,21 @@ Click the selected card in **Parts** again to close it and disengage placement. 
 - **Layers → Visibility** sets the style and opacity separately for pieces above, below, and unused support bricks. **Transparent** uses alpha blending. **Dithered** uses the original stippled rendering in WebGL and uses opacity in Canvas 2D.
 - **Layers → Placement plane** offers a solid grid, a grid only, or no plane. **Block below** clips at the active layer floor, **Block above** clips at its ceiling, and **Active layer only** applies both cuts. The adjacent-layer guides have separate styles.
 - In an exact side view, free placement uses the height you click. In angled and top-down views, the slider sets the height for free placement.
+
+## Track interaction rules
+
+Both renderers and OBJ export use the same junction surface. Physics runs on centreline routes, explicit receiving surfaces, and marble-to-marble contacts. Decorative polygons and side walls do not act as rigid-body colliders.
+
+| Interaction | Requirements |
+| --- | --- |
+| Track to track | Two enabled ports meet at the same X, Y and height, face opposite directions and allow travel between their roles. The centreline must reach the port in its facing direction. The app checks the occupied cells separately when snapping. |
+| Split or merge | Each branch joins the shared route at one point. Render one trough across the junction with outside walls only. Give each reachable split exit a continuation or catch bowl. |
+| Falling onto a track | The marble must cross an exposed receiving surface. The engine checks along the fall segment, and a gentle straight-down arrival takes the downhill direction where the track slopes. An exposed conveyor can take a landing. Loops, stacked turns and lifts use their intended entrances. |
+| Catch plate or fall-through | The drain must clear the marble and line up over a receiving groove, bowl, or another transfer. A catch plate funnels the marble through. It does not count as a finish. Drain releases are spaced, and the opening guides the marble vertically as it clears the part. |
+| Finish | Use a catch bowl on the last connected port or below an intended vertical drop. A marble that has entered the bowl can settle without obstructing the next arrival. A dead-end brick slows or stops a marble and does not count it as caught. |
+| Decorative or structural geometry | Keep walls outside the groove and trim any face that covers a route, mouth, shaft, or brick arch. For a crossing, leave clearance for the full marble plus the track profile underneath the upper brick. |
+
+Run `node scripts/check-track-routes.mjs` after editing a part definition. It checks swept-track port alignment, shared branch points, and plate opening clearance. Run the demo with both a single marble and a stream to check flow through all reachable exits.
 
 ## Rendering large courses
 
