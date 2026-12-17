@@ -461,7 +461,7 @@ function drawPiece(c,cam,piece,color,style,balls=[]){
     return;
   }
   if(definition.type==='gather')paintMachineFaces(c,cam,piece,gatherMount,color);
-  if(['loop','stackedTurn','split','gather'].includes(definition.type)||piece.kind==='down'){
+  if(definition.tightTurn||['loop','stackedTurn','split','gather','spiral'].includes(definition.type)||piece.kind==='down'){
     drawSweptTrack(c,cam,piece,color,cam.scale>=40,balls);
     return;
   }

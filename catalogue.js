@@ -4,8 +4,8 @@ import {drawIcon} from './render.js';
 const principal=[['all','All'],['brick','Bricks'],['path','Paths'],['turn','Turns'],['drop','Drops'],['special','Special'],['spawn / catch','Spawn / Catch']];
 function tags(kind,part){
   const result=part.structural?['Brick','Path']:[part.brick?'Brick':'Path'];
-  if(/curve|^uCompact|^u[23]|^rampU|^stackedU|loop|beltTurn/i.test(kind))result.push('Turn');
-  if(/ramp|fall|^down$|^uCompactRamp|^stackedU|^split|^gather/.test(kind)||part.type==='drop')result.push('Drop');
+  if(/curve|^uTurn|^uCompact|^u[23]|^rampU|^stackedU|loop|beltTurn|spiral/i.test(kind))result.push('Turn');
+  if(/ramp|fall|^down$|^stackedU|^split|^gather/i.test(kind)||part.type==='drop')result.push('Drop');
   if(part.group==='special'||['fall','redirect','dead'].includes(part.type))result.push('Special');
   if(['fall','redirect'].includes(part.type))result.push('Routing');
   if(['fall','redirect'].includes(part.type)||isSource(kind)||part.settings)result.push('Configurable');
@@ -14,7 +14,7 @@ function tags(kind,part){
   if(isSource(kind))result.push('Source','Spawn / Catch');
   if(part.type==='catch')result.push('Finish','Spawn / Catch');
   if(part.type==='plate')result.push('Catch / drain','Spawn / Catch');
-  if(kind==='down'||part.type==='elevator')result.push('Layer transfer');
+  if(kind==='down'||['elevator','spiral'].includes(part.type))result.push('Layer transfer');
   if(part.type==='portalIn'||part.type==='portalOut')result.push('Portal link');
   if(part.type==='belt'||part.type==='elevator'||part.type==='bumper')result.push('Powered');
   if(part.mount)result.push('Mounting seat');

@@ -1,5 +1,6 @@
 import {gridLoopPath,loopCells} from './loop-layout.js';
 import {trackFrames,unit} from './track-geometry.js';
+import {reviewedLayouts} from './reviewed-layouts.js';
 
 export const colors = [
   '#fa7060','#f99748','#ffca55','#f5e46e','#a7d85e','#56bb76','#42c4a3','#38b8bf','#54c7ed','#5993ef',
@@ -107,6 +108,9 @@ const bumperSettings=[numeric('strength','Strength (grid units)',1,15,5)];
 const specialTrack=(label,detail,color,type,branches,cells,ports,more={})=>({
   label,detail,color,type,group:'special',points:branches[0],branches,cells,ports,...more
 });
+const reviewedTrack=(kind,label,detail,color,more={})=>({
+  ...reviewedLayouts[kind],label,detail,color,group:'tracks',...more
+});
 const plate=(label,size,drain,color)=>({
   label,detail:size+' × '+size+' funnel with a through-hole',color,type:'plate',group:'special',
   brick:true,cells:size===2?square(2):square(3).map(([x,y,z])=>[x-1,y-1,z]),
@@ -123,16 +127,26 @@ export const parts = {
   straight3:track('Straight ×3','3 cells',colors[7],flat(3),0,2,row(3)),
   curve1:track('Curve ×1','1 × 1 turn',colors[4],bend(1),0,3,cell),
   curve2:track('Curve ×2','2 × 2 turn',colors[4],bend(2),0,3,square(2)),
+  curve1x2:reviewedTrack('curve1x2','Curve 1×2','Quarter turn with a two-cell approach',colors[4],{tightTurn:true}),
   ramp1:track('Drop ramp ×1','Drops 1 level',colors[8],descent(flat(1)),0,2,bothLevels(row(1))),
   ramp2:track('Drop ramp ×2','Drops 1 level',colors[8],descent(flat(2)),0,2,bothLevels(row(2))),
   ramp3x2:track('Long ramp ×3','3 cells long · drops 2 levels',colors[8],longRamp(2),0,2,slopeCells(3,2)),
   ramp3:track('Steep ramp ×3','3 cells long · drops 3 levels',colors[8],longRamp(3),0,2,slopeCells(3,3)),
+  steepRamp3x3:reviewedTrack('steepRamp3x3','Steep ramp 3×3','Three-cell drop with level ends',colors[8]),
   uCompact:track('U-turn','2 × 3 footprint · 5 cells',colors[4],compactTurn,0,0,compactTurnCells),
   uCompactRamp:{...track('U-turn ramp','2 × 3 footprint · drops 1 layer',colors[9],gradedTurns.get(2).points,0,0,gradedTurns.get(2).cells),
     settings:[choices('turnDrop','Drop location',2,[[1,'First turn'],[2,'Middle straight'],[3,'Second turn']])]},
+  uTurn1x2:reviewedTrack('uTurn1x2','U-turn 1×2','Level return · 2-cell footprint',colors[4],{tightTurn:true}),
+  uTurn1x3:reviewedTrack('uTurn1x3','U-turn 1×3','Level return · 3-cell footprint',colors[4]),
+  uTurn1x4:reviewedTrack('uTurn1x4','U-turn 1×4','Level return · 4-cell footprint',colors[4]),
+  uTurnRamp1x2:reviewedTrack('uTurnRamp1x2','U-turn ramp 1×2','Drops 1 level',colors[9]),
+  uTurnRamp1x3:reviewedTrack('uTurnRamp1x3','U-turn ramp 1×3','Drops 1 level',colors[9],{tightTurn:true}),
   u2:track('U-turn ×2','1-cell lane spacing · 4 cells',colors[4],uturn(2),0,0,turnCells(2)),
   u3:track('U-turn ×3','1-cell lane spacing · 6 cells',colors[4],uturn(3),0,0,turnCells(3)),
   down:track('Special down','Stacked endpoints',colors[11],dropback,0,0,bothLevels([[0,0,0],[1,0,0],[0,1,0]])),
+  rampSpiral2x2:reviewedTrack('rampSpiral2x2','Ramp Spiral 2×2','Curves down to an open drop',colors[11],{
+    type:'spiral',group:'special'
+  }),
   rampUL:track('Ramp U-turn ×2 L','1-cell lane spacing · drops 1',colors[9],descent(uturn(2,-1)),0,0,bothLevels(turnCells(2,-1))),
   rampUR:track('Ramp U-turn ×2 R','1-cell lane spacing · drops 1',colors[9],descent(uturn(2)),0,0,bothLevels(turnCells(2))),
   rampU3:track('Ramp U-turn ×3','1-cell lane spacing · drops 1',colors[9],descent(uturn(3)),0,0,bothLevels(turnCells(3))),
@@ -152,16 +166,25 @@ export const parts = {
   loop:specialTrack('Loop path (previous shape)','Same-level return · 3 levels high',colors[11],'loop',[loopPoints],levelCells(turnCells(3),3),[
     p(loopPoints[0],0),p(loopPoints.at(-1),0)
   ],{rollUntil:100,legacy:true}),
+  loopPath:reviewedTrack('loopPath','Loop path','Same-level exit one row over · rises 2 levels',colors[11],{
+    type:'loop',group:'special',rollUntil:Infinity
+  }),
   split:specialTrack('Split ramp','Randomly chooses one of two downhill exits',colors[13],'split',[splitEntry,...splitBranches],[
     [0,0,0],[0,0,-1],[1,0,-1],[1,0,-2],[1,-1,-1],[1,-1,-2],[1,1,-1],[1,1,-2]
   ],[{...p(west,0),role:'in'},...splitBranches.map((branch,i)=>({...p(branch.at(-1),i?3:1),role:'out'}))],
-  {channelCaps:[[true,false],[false,true],[false,true]]}),
+  {routes:splitPaths,channelCaps:[[true,false],[false,true],[false,true]]}),
   gather:specialTrack('Gathering ramp brick','Two entries merge into one lower outlet',colors[12],'gather',[...gatherBranches,gatherOutlet],[
     [0,-1,0],[0,-1,-1],[0,1,0],[0,1,-1],[0,0,-1]
   ],[
     ...gatherPaths.map((branch,i)=>({...p(branch[0],i?3:1),role:'in'})),
     {...p([.5,0,-1],2),role:'out'}
-  ],{mount:[0,0,-2],structural:true,channelCaps:[[true,false],[true,false],[false,true]]}),
+  ],{routes:gatherPaths,mount:[0,0,-2],structural:true,channelCaps:[[true,false],[true,false],[false,true]]}),
+  splitRamp:reviewedTrack('splitRamp','Split ramp','One entry and two lower exits',colors[13],{
+    type:'split',group:'special',channelCaps:[[true,false],[false,true],[false,true]]
+  }),
+  gatheringRampBrick:reviewedTrack('gatheringRampBrick','Gathering ramp brick','Two higher entries and a lower side outlet',colors[12],{
+    type:'gather',group:'special',mount:[0,0,-2],structural:true,channelCaps:[[true,false],[true,false],[false,true]]
+  }),
   beltBrick:{...brick('Conveyor brick','Powered flat groove',colors[7],'belt',[{...p(west,0),role:'in'},{...p(east,2),role:'out'}],flat(1)),group:'special'},
   beltPath:specialTrack('Conveyor path','Powered flat path · 2 cells',colors[7],'belt',[flat(2)],row(2),[
     {...p(west,0),role:'in'},{...p(end(2),2),role:'out'}
@@ -177,7 +200,14 @@ export const parts = {
   catch:{...brick('Catch bowl','Collects marbles',colors[12],'catch',[{...p(west,0),role:'in'}],catchPoints),group:'special'}
 };
 // The earlier shapes retain their original IDs and footprints for courses already saved.
-for(const id of ['u2','u3','rampUL','rampUR','rampU3','stackedU2','stackedU3'])parts[id].legacy=true;
+for(const id of [
+  'curve2','ramp3','uCompact','uCompactRamp','u2','u3','rampUL','rampUR','rampU3',
+  'stackedU2','stackedU3','down','loopGrid','split','gather'
+])parts[id].legacy=true;
+const [reviewedSplitEntry,...reviewedSplitExits]=parts.splitRamp.branches;
+parts.splitRamp.routes=reviewedSplitExits.map(branch=>flatten(reviewedSplitEntry,branch));
+const [reviewedNorthEntry,reviewedSouthEntry,reviewedGatherExit]=parts.gatheringRampBrick.branches;
+parts.gatheringRampBrick.routes=[reviewedNorthEntry,reviewedSouthEntry].map(branch=>flatten(branch,reviewedGatherExit));
 parts.down.group='special';
 parts.rampUL.group='special';
 parts.rampUR.group='special';
@@ -201,7 +231,7 @@ export function screenHeading(heading,view){
 }
 export const headingFor=(piece,heading)=>rotation((piece.mirrored?-heading:heading)+piece.r);
 export const isSource=kind=>['starter','drop'].includes(parts[kind].type);
-export const canReplicate=kind=>['brickStraight','straight1','straight2','straight3','ramp1','ramp2','ramp3x2','ramp3','beltBrick','beltPath','beltClimb'].includes(kind);
+export const canReplicate=kind=>['brickStraight','straight1','straight2','straight3','ramp1','ramp2','ramp3x2','ramp3','steepRamp3x3','beltBrick','beltPath','beltClimb'].includes(kind);
 export function normalizeSetting(kind,field,value){
   const setting=parts[kind].settings?.find(setting=>setting.field===field);
   if(!setting)return undefined;
@@ -419,8 +449,8 @@ export const routeFor = (piece,entry,exit,landing)=>{
     case 'portalIn':path=line(a??[0,0,.03],[0,0,-.15]);break;
     case 'portalOut':path=flatten(line(a??[0,0,-.05],[0,0,-.10]),line([0,0,-.10],b??[0,0,-.24]));break;
     case 'elevator':path=exit===undefined?part.points:line([0,0,.92],b);break;
-    case 'split':path=splitPaths[exit===2?1:0];break;
-    case 'gather':path=gatherPaths[entry===1?1:0];break;
+    case 'split':path=part.routes[exit===2?1:0];break;
+    case 'gather':path=part.routes[entry===1?1:0];break;
     case 'starter':path=starterPoints;break;
     case 'catch':path=a?catchPoints:line(center,[.12,0,-.085]);break;
     case 'fall':path=a?line(a,[0,0,-.14]):line([0,0,.12],[0,0,-.17]);break;
@@ -493,6 +523,7 @@ export class Run {
     let exit=entry===1?0:1;
     if(part.brick&&part.type!=='route')exit=undefined;
     if(part.type==='starter')exit=0;
+    if(part.type==='spiral')exit=undefined;
     if(part.type==='bumper')exit=entry===1?0:1;
     if(part.type==='belt'){exit=1;ball.boosted=false;}
     if(part.type==='portalOut')exit=optionValue(piece,'portalExit')===0?1:undefined;
@@ -588,7 +619,7 @@ export class Run {
     const {piece}=ball;
     const type=parts[piece.kind].type;
     if(type==='catch'){ball.mode='caught';ball.time=.65;this.caught++;return;}
-    if(type==='fall'||type==='plate'||(type==='portalOut'&&ball.exit===undefined)){this.fall(ball,0);return;}
+    if(type==='fall'||type==='plate'||type==='spiral'||(type==='portalOut'&&ball.exit===undefined)){this.fall(ball,0);return;}
     if(type==='portalIn'){this.portalRelease(ball);return;}
     if(type==='elevator'&&ball.exit===undefined){this.queueLift(ball);return;}
     if(type==='bumper'){
@@ -651,7 +682,7 @@ export class Run {
       if(ball.mode==='route'){
         const tangent=routeTangent(ball);
         ball.tangent=tangent;
-        const type=parts[ball.piece.kind].type;
+        const part=parts[ball.piece.kind],{type}=part;
         const guided=['catch','redirect','fall','plate','portalIn','portalOut','belt','bumper'].includes(type);
         const boosted=ball.boosted&&ball.velocity>0;
         const drag=boosted?gravity*Math.hypot(tangent[0],tangent[1]):.10*Math.sign(ball.velocity)+ball.velocity*(type==='route'?.085:.065);
@@ -661,7 +692,7 @@ export class Run {
         if(type==='belt')ball.velocity=Math.max(2.7,ball.velocity);
         if(type==='loop'&&ball.velocity<0&&Math.abs(tangent[2])<.035){ball.mode='stopped';ball.velocity=0;continue;}
         const surfaceZ=ball.surfaceNormal?.[2]??1;
-        const unsupported=ball.piece.kind==='loopGrid'?surfaceZ<0&&ball.velocity**2<gravity*.78*-surfaceZ:
+        const unsupported=part.rollUntil===Infinity?surfaceZ<0&&ball.velocity**2<gravity*.78*-surfaceZ:
           type==='loop'&&ball.pos[2]>ball.piece.z+2.42&&ball.velocity**2<gravity*1.1;
         if(unsupported){
           this.fall(ball,0);
