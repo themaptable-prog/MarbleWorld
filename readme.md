@@ -52,7 +52,9 @@ Use **View → Display → Show part menu on selection** to open actions on the 
 
 ## Board controls
 
-**View** and **Layers** toggle their own panels, and each panel remembers whether it was open. The curved arrows in the bottom dock rotate the camera. Use the top hamburger menu for world management, marble sets or fullscreen.
+**View** and **Layers** toggle their own panels, and each panel remembers whether it was open. Use the hamburger menu for world management and marble sets.
+
+The play menu has **Run**, **Clean fullscreen**, undo and redo. Reset appears while marbles are on the board. Expand the menu for the camera arrows, selection modes, **Connections**, and **Fullscreen with controls**. Clean fullscreen hides the menus, placement plane, guides, and selection feedback. Use the exit icon or Escape to leave it. **Space** plays or pauses. Press Space or the play button twice quickly to clear the marbles. **Esc** opens the hamburger menu.
 
 To hide an unused marker, tap the end and select **Ignore end**. Turn on **View → Show ignored ends** to see that marker again or use **Restore end**. The ignored flag is saved with the piece and controls its marker. A physically joined end is still displayed as a small dot.
 
@@ -65,10 +67,10 @@ Use **Main menu → World** to open, rename and save, import or export a world. 
 - Use **Mirror** in the picker or on a placed piece. The small arrow beside **Rotate** opens both directions, and the main button repeats the one you used last. Press **Delete** a second time before the colour drains to confirm.
 - **Replicate along** is available in **Options** for straight pieces and straight drop ramps. For a placed piece, open **Height → Replicate along**. Copies continue along the path, including the slope on straight ramps.
 - **Spawn / Catch** filters the list to the starter, drop point and catch bowl. Set the drop point’s marble count and choose a straight drop or a direction. Marbles use plain colours and collide when rolling or falling.
-- Turn on **Multi-select** in the bottom dock and tap pieces to select them. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
+- Expand the play menu and cycle the selection button through **Single select**, **Selection off**, and **Multi-select**. Tap pieces to toggle them in the group. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
 - Use the **Paint brush** in Parts. Tap to paint one piece or drag across several. Undo reverts the entire stroke.
-- Right-drag, Alt-drag, or drag with two fingers to orbit freely. The arrow keys orbit when the board has keyboard focus. Drag empty space, middle-drag, or hold Space and drag to pan. Scroll or pinch to zoom.
-- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows and Q/E turn the current view by 90°. With no piece selected, a right-click or two-finger tap also turns the camera. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
+- Right-drag, Alt-drag, or drag with two fingers to orbit freely. The arrow keys orbit when the board has keyboard focus. Drag empty space or middle-drag to pan. Scroll or pinch to zoom.
+- Open **View → Camera** for the angled, top-down, and four straight-on side views. The camera arrows and Q/E turn the current view by 90°. A right-click or two-finger tap opens the action menu when a piece is active. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
 - **View → Camera settings** saves separate inversion controls for left/right and up/down orbit dragging. Left/right inversion starts on and up/down inversion starts off.
 - In a side view, the grid shows height. Free placement on that grid uses the depth of the last piece you interacted with, or the centre of the build at first. Dragging a placed piece stays on its layer. Connection snapping works from any view.
 - The rightmost slider controls the active build layer. Use its number field for an exact height or tap the layer icon to collapse the slider. Snap connections and mounting seats determine their own placement heights.
