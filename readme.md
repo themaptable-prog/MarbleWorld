@@ -1,4 +1,5 @@
 # Marble World
+[![pages-build-deployment](https://github.com/themaptable-prog/MarbleWorld/actions/workflows/pages/pages-build-deployment/badge.svg?branch=main)](https://github.com/themaptable-prog/MarbleWorld/actions/workflows/pages/pages-build-deployment)
 
 Serve this folder as a static site. For GitHub Pages, place the extracted files in the publishing branch at the repository root. This project uses browser modules, so preview it over HTTP instead of opening the HTML file directly from disk.
 
