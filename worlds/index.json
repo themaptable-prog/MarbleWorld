@@ -192,8 +192,8 @@
     "group": "demos",
     "file": "20-elevator.marbleworld.json",
     "title": "Demo 20 · Elevator brick",
-    "description": "One marble at a time · rises 1 level.",
-    "pieces": 4
+    "description": "Compare a one-layer lift with a four-layer lift that releases to the north. Each serves one marble at a time.",
+    "pieces": 8
   },
   {
     "group": "demos",

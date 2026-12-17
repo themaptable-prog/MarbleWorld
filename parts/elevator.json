@@ -1,7 +1,7 @@
 {
   "id": "elevator",
   "label": "Elevator brick",
-  "detail": "One marble at a time · rises 1 level",
+  "detail": "One marble at a time · adjustable travel",
   "color": "#f99748",
   "group": "special",
   "brick": true,
@@ -38,6 +38,13 @@
     }
   ],
   "settings": [
+    {
+      "field": "liftTravel",
+      "label": "Travel height (layers)",
+      "value": 1,
+      "min": 1,
+      "max": 32
+    },
     {
       "field": "liftExit",
       "label": "Upper exit",

@@ -2,7 +2,7 @@
   "format": "marble-world",
   "version": 1,
   "title": "Demo 20 · Elevator brick",
-  "description": "One marble at a time · rises 1 level.",
+  "description": "Compare a one-layer lift with a four-layer lift that releases to the north. Each serves one marble at a time.",
   "world": {
     "pieces": [
       {
@@ -58,6 +58,68 @@
         "y": 0,
         "z": 4,
         "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 5,
+        "kind": "elevator",
+        "x": 0,
+        "y": 4,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "liftTravel": 4,
+        "liftExit": 1
+      },
+      {
+        "id": 6,
+        "kind": "ramp2",
+        "x": -2,
+        "y": 4,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 7,
+        "kind": "starter",
+        "x": -3,
+        "y": 4,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 4,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 8,
+        "kind": "catch",
+        "x": 0,
+        "y": 3,
+        "z": 7,
+        "r": 3,
         "mask": 15,
         "ignoredPorts": 0,
         "exits": 15,
@@ -131,6 +193,6 @@
     ],
     "set": 0,
     "theme": "clouds",
-    "next": 5
+    "next": 9
   }
 }
