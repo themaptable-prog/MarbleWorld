@@ -22,6 +22,13 @@
   },
   {
     "group": "samples",
+    "file": "double-overpass.marbleworld.json",
+    "title": "Double Overpass",
+    "description": "123 joined track connections. Cross through two brick arches, take either split branch and rejoin, then drop through a catch plate into a redirect.",
+    "pieces": 361
+  },
+  {
+    "group": "samples",
     "file": "garden.marbleworld.json",
     "title": "Drop Garden",
     "description": "Two parallel downhill courses with 24 marbles.",
@@ -143,7 +150,7 @@
     "group": "demos",
     "file": "14-rampspiral2x2.marbleworld.json",
     "title": "Demo 14 · Ramp Spiral 2×2",
-    "description": "Curves down to an open drop.",
+    "description": "Follow the spiral down one layer and through its lower outlet into the catch bowl.",
     "pieces": 5
   },
   {

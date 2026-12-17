@@ -61,6 +61,7 @@ Use **Courses** in the header to open a world. Export the current board from **M
 - Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. Tapping a placed end shows green destinations for that piece and also filters Parts. Choose a green destination to move and rotate the placed piece. To add a part instead, pick a card from the filtered list.
 - Configure the part in **Parts** before placing it. On desktop, select a part, move the pointer out of the picker and click the board. Returning to the picker disarms placement until you click the part again. On touch, choose a part and tap the board twice to place it in a free cell, or tap a green connection to snap directly.
 - Use **Check unavailable ends** during a snap and tap a grey marker for its reason. In Parts, **Show unavailable parts** gives the same kind of feedback, including the name and grid cell of an overlapping piece. End labels show the direction, connection type and layer.
+- Select a portal, then choose its portal link marker and tap a green partner on the board. The chevron beside the marker opens the list of all partners, including those off-screen. You can start with either portal. A link leaves both pieces in place.
 - Use **Mirror** in the picker or on a placed piece. The small arrow beside **Rotate** opens both directions, and the main button repeats the one you used last. Press **Delete** a second time before the colour drains to confirm.
 - **Replicate along** is available in **Options** for straight pieces and straight drop ramps. For a placed piece, open **Height → Replicate along**. Copies continue along the path, including the slope on straight ramps.
 - **Spawn / Catch** filters the list to the starter, drop point and catch bowl. Set the drop point’s marble count and choose a straight drop or a direction. Marbles use plain colours and collide when rolling or falling.
@@ -73,6 +74,12 @@ Use **Courses** in the header to open a world. Export the current board from **M
 - The rightmost slider controls the active build layer. Use its number field for an exact height or tap the layer icon to collapse the slider. Snap connections and mounting seats determine their own placement heights.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.
 
+The **Double Overpass** sample has 123 joined track connections. The lower track runs through two arches under its earlier route. Both split branches meet at the gathering ramp before a drop through the catch plate into the redirect. **Demo 14** shows a straight track snapped directly to the lower outlet of the 2×2 Ramp Spiral.
+
+### Share a part model for review
+
+Select a part, open its actions and choose **OBJ**. Open that file in **Marble Path Sketch 3**. The export uses the part's local axes, with Z up and one unit per grid cell. It includes the render mesh, any available centreline and the active port tags. In the sketch editor, use **Edit mesh** in Top, Side or Front to move a vertex or remove a face. Use the point controls to add or edit port tags. **Export JSON** retains editable curves and the mesh. **Export OBJ model** shares the mesh and sampled paths, while **Export OBJ line** shares just the tagged paths. Share the edited file for review before bringing the geometry into the game.
+
 ## Special parts
 
 | Part | Placement and behavior |
@@ -84,7 +91,7 @@ Use **Courses** in the header to open a world. Export the current board from **M
 | Catch plates | The 2 × 2 plate drains to one side. The 3 × 3 plate drains through its centre. Stack the drain’s mounting seat above a brick or another compatible section of the run. |
 | Elevator | Raises one marble one layer, releases it towards the selected side, and returns for the queue. Use a downhill approach or a conveyor where marbles would otherwise come to rest before reaching it. |
 | Loop | Uses a 2 × 2 footprint and rises two units above the entry. The marble exits at the entry height, one row over, travelling in the same direction. A slow marble can roll back or fall. |
-| Ramp Spiral 2×2 | The marked inlet connects to another path. The lower end drops the marble into open air. |
+| Ramp Spiral 2×2 | Connect a track to either marked end. The outlet is one layer below the inlet. |
 | Split and gathering ramps | The split drops one layer before choosing either of two exits a second layer down. The gathering ramp takes two higher entries and queues them into one lower exit. Its centre has a mounting seat. |
 | Conveyors | The brick and flat path give marbles forward motion. The uphill versions climb one level, with a straight and a quarter-turn option. Mirror the turn to change its handedness. |
 

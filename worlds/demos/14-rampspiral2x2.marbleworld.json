@@ -1,8 +1,8 @@
 {
   "format": "marble-world",
   "version": 1,
-  "title": "Demo 14 · Ramp Spiral 2×2",
-  "description": "Curves down to an open drop.",
+  "title": "Demo 14 \u00b7 Ramp Spiral 2\u00d72",
+  "description": "Follow the spiral down one layer and through its lower outlet into the catch bowl.",
   "world": {
     "pieces": [
       {
@@ -54,9 +54,9 @@
         "id": 4,
         "kind": "straight1",
         "x": -1,
-        "y": 1,
-        "z": 0,
-        "r": 1,
+        "y": 0,
+        "z": 2,
+        "r": 3,
         "mask": 15,
         "ignoredPorts": 0,
         "exits": 15,
@@ -69,9 +69,9 @@
         "id": 5,
         "kind": "catch",
         "x": -1,
-        "y": 2,
-        "z": 0,
-        "r": 1,
+        "y": -1,
+        "z": 2,
+        "r": 3,
         "mask": 15,
         "ignoredPorts": 0,
         "exits": 15,
