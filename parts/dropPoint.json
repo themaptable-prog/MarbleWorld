@@ -1,0 +1,14 @@
+{
+  "id": "dropPoint",
+  "label": "Marble drop point",
+  "detail": "Drops into open air",
+  "color": "#fa7060",
+  "group": "special",
+  "brick": true,
+  "type": "drop",
+  "cells": [
+    [0,0,0]
+  ],
+  "ports": [],
+  "points": []
+}

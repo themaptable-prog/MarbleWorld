@@ -1,0 +1,495 @@
+{
+  "format": "marble-world",
+  "version": 1,
+  "title": "Demo 01 · Straights and simple turns",
+  "description": "Seven short runs through straight bricks, track lengths and corner pieces.",
+  "world": {
+    "pieces": [
+      {
+        "id": 1,
+        "kind": "brickStraight",
+        "x": 0,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 2,
+        "kind": "ramp2",
+        "x": -2,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 3,
+        "kind": "starter",
+        "x": -3,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 4,
+        "kind": "catch",
+        "x": 1,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 5,
+        "kind": "brickCurve",
+        "x": 16,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 6,
+        "kind": "ramp2",
+        "x": 14,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 7,
+        "kind": "starter",
+        "x": 13,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 8,
+        "kind": "catch",
+        "x": 16,
+        "y": 1,
+        "z": 3,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 9,
+        "kind": "straight1",
+        "x": 0,
+        "y": 8,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 10,
+        "kind": "ramp2",
+        "x": -2,
+        "y": 8,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 11,
+        "kind": "starter",
+        "x": -3,
+        "y": 8,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 12,
+        "kind": "catch",
+        "x": 1,
+        "y": 8,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 13,
+        "kind": "straight2",
+        "x": 16,
+        "y": 8,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 14,
+        "kind": "ramp2",
+        "x": 14,
+        "y": 8,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 15,
+        "kind": "starter",
+        "x": 13,
+        "y": 8,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 16,
+        "kind": "catch",
+        "x": 18,
+        "y": 8,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 17,
+        "kind": "straight3",
+        "x": 0,
+        "y": 16,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 18,
+        "kind": "ramp2",
+        "x": -2,
+        "y": 16,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 19,
+        "kind": "starter",
+        "x": -3,
+        "y": 16,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 20,
+        "kind": "catch",
+        "x": 3,
+        "y": 16,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 21,
+        "kind": "curve1",
+        "x": 16,
+        "y": 16,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 22,
+        "kind": "ramp2",
+        "x": 14,
+        "y": 16,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 23,
+        "kind": "starter",
+        "x": 13,
+        "y": 16,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 24,
+        "kind": "catch",
+        "x": 16,
+        "y": 17,
+        "z": 3,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 25,
+        "kind": "curve1x2",
+        "x": 0,
+        "y": 24,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 26,
+        "kind": "ramp2",
+        "x": -2,
+        "y": 24,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 27,
+        "kind": "starter",
+        "x": -3,
+        "y": 24,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 3,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 28,
+        "kind": "catch",
+        "x": 1,
+        "y": 25,
+        "z": 3,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      }
+    ],
+    "palette": {},
+    "sets": [
+      {
+        "name": "Glassworks",
+        "marbles": [
+          {
+            "color": "#fa7060",
+            "effect": "plain"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#626ee7",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#ffca55",
+            "effect": "plain"
+          },
+          {
+            "color": "#a7d85e",
+            "effect": "plain"
+          }
+        ]
+      },
+      {
+        "name": "Night Sky",
+        "marbles": [
+          {
+            "color": "#b68ce5",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#f482a9",
+            "effect": "galaxy"
+          }
+        ]
+      },
+      {
+        "name": "Party Pack",
+        "marbles": [
+          {
+            "color": "#ffca55",
+            "effect": "confetti"
+          },
+          {
+            "color": "#56bb76",
+            "effect": "puff"
+          },
+          {
+            "color": "#e58ad1",
+            "effect": "trail"
+          }
+        ]
+      }
+    ],
+    "set": 0,
+    "theme": "clouds",
+    "next": 29
+  }
+}

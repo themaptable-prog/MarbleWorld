@@ -1,0 +1,105 @@
+{
+  "format": "marble-world",
+  "version": 1,
+  "title": "Demo 29 · Marble drop point",
+  "description": "Drops into open air.",
+  "world": {
+    "pieces": [
+      {
+        "id": 1,
+        "kind": "dropPoint",
+        "x": 0,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 4,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 2,
+        "kind": "catch",
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      }
+    ],
+    "palette": {},
+    "sets": [
+      {
+        "name": "Glassworks",
+        "marbles": [
+          {
+            "color": "#fa7060",
+            "effect": "plain"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#626ee7",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#ffca55",
+            "effect": "plain"
+          },
+          {
+            "color": "#a7d85e",
+            "effect": "plain"
+          }
+        ]
+      },
+      {
+        "name": "Night Sky",
+        "marbles": [
+          {
+            "color": "#b68ce5",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#f482a9",
+            "effect": "galaxy"
+          }
+        ]
+      },
+      {
+        "name": "Party Pack",
+        "marbles": [
+          {
+            "color": "#ffca55",
+            "effect": "confetti"
+          },
+          {
+            "color": "#56bb76",
+            "effect": "puff"
+          },
+          {
+            "color": "#e58ad1",
+            "effect": "trail"
+          }
+        ]
+      }
+    ],
+    "set": 0,
+    "theme": "clouds",
+    "next": 3
+  }
+}

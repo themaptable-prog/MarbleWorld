@@ -1,0 +1,61 @@
+{
+  "id": "portalOut",
+  "label": "Exit portal brick",
+  "detail": "Receives and releases marbles",
+  "color": "#f482a9",
+  "group": "special",
+  "brick": true,
+  "type": "portalOut",
+  "cells": [
+    [0,0,0]
+  ],
+  "ports": [
+    {
+      "v": [-0.5,0,0],
+      "heading": 0,
+      "role": "in"
+    },
+    {
+      "v": [0.5,0,0],
+      "heading": 2,
+      "role": "out"
+    }
+  ],
+  "settings": [
+    {
+      "field": "portalIntake",
+      "label": "Local entry",
+      "value": 0,
+      "options": [
+        [
+          0,
+          "From above"
+        ],
+        [
+          1,
+          "From the side"
+        ],
+        [
+          2,
+          "Above or side"
+        ]
+      ]
+    },
+    {
+      "field": "portalExit",
+      "label": "Release",
+      "value": 0,
+      "options": [
+        [
+          0,
+          "Out the side"
+        ],
+        [
+          1,
+          "Out the bottom"
+        ]
+      ]
+    }
+  ],
+  "mount": [0,0,-1]
+}

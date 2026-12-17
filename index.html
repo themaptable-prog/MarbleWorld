@@ -4,12 +4,83 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f4f4fb">
-  <meta name="description" content="Build, test and share your own isometric marble runs.">
+  <meta name="description" content="Build, test and share your own marble runs.">
   <title>Marble World</title>
   <link rel="icon" href="marble.svg" type="image/svg+xml">
+  <style>
+    body{margin:0;background:#f2f3fb}
+    [hidden]{display:none!important}
+    #app[data-loading]{visibility:hidden}
+    #startup{position:fixed;inset:0;z-index:50;display:grid;place-content:center;
+      gap:12px;text-align:center;color:#393566;background:#f2f3fb;font:700 16px system-ui,sans-serif;padding:18px}
+    #updateNotice{position:fixed;z-index:60;top:12px;left:50%;transform:translateX(-50%);
+      display:grid;gap:7px;width:max-content;max-width:calc(100% - 24px);padding:10px 12px;
+      color:#272445;background:#fff;border:1px solid #b8acf0;border-radius:12px;
+      box-shadow:0 4px 20px #29245055;font:600 13px/1.4 system-ui,sans-serif}
+    #updateActions{display:flex;flex-wrap:wrap;gap:7px}
+    #updateNotice button{font:inherit;color:#2e2760;background:#eee9ff;border:1px solid #c9baf7;border-radius:7px;min-height:36px;padding:3px 10px}
+  </style>
 </head>
 <body>
-  <div id="app"></div>
-  <script type="module" src="app.js"></script>
+  <div id="app" data-loading></div>
+  <div id="startup" role="status">Loading Marble World…</div>
+  <div id="updateNotice" role="status" hidden>
+    <b id="updateTitle">A Marble World update is available.</b>
+    <span id="updateHelp"></span>
+    <div id="updateActions">
+      <button type="button" id="refreshApp">Refresh app</button>
+      <button type="button" id="dismissUpdate">Later</button>
+    </div>
+  </div>
+  <script type="module">
+    const version='2026.12.18.1';
+    const root=document.querySelector('#app'),startup=document.querySelector('#startup');
+    const banner=document.querySelector('#updateNotice'),later=document.querySelector('#dismissUpdate');
+    const title=document.querySelector('#updateTitle'),help=document.querySelector('#updateHelp');
+    const ua=navigator.userAgent;
+    const ios=/iPhone|iPad|iPod/i.test(ua)||/Macintosh/.test(ua)&&navigator.maxTouchPoints>1;
+    const mac=/Macintosh/.test(ua)&&!ios;
+    const safari=mac&&/Safari\//.test(ua)&&!/Chrome\//.test(ua)&&!/Chromium\//.test(ua);
+    const refreshTip=ios?'Tap Reload next to the address in Safari, or use Refresh app.':
+      /Android/i.test(ua)?'Open the browser menu and tap Reload, or use Refresh app.':
+      safari?'Choose View → Reload Page in Safari, or use Refresh app.':
+      mac?'Press Command + Shift + R, or use Refresh app.':'Press Ctrl + Shift + R, or use Refresh app.';
+    let dismissedVersion,availableVersion,checking=false,lastCheck=0;
+    function updateNotice(remote,failed=false){
+      availableVersion=remote;
+      if(!failed&&dismissedVersion===remote)return;
+      title.textContent=failed?'Marble World could not finish loading.':'A Marble World update is available.';
+      help.textContent=refreshTip;
+      later.hidden=failed;banner.hidden=false;
+    }
+    later.onclick=()=>{dismissedVersion=availableVersion;banner.hidden=true;};
+    document.querySelector('#refreshApp').onclick=()=>{
+      const url=new URL(location.href);
+      url.searchParams.set('refresh',String(Date.now()));
+      location.replace(url);
+    };
+    async function checkVersion(force=false){
+      if(checking||!force&&Date.now()-lastCheck<30000)return;
+      checking=true;lastCheck=Date.now();
+      try{
+        const response=await fetch(new URL('./version.json',location.href),{cache:'no-store'});
+        if(!response.ok)return;
+        const release=await response.json();
+        if(typeof release.version==='string'&&release.version!==version)updateNotice(release.version);
+      }catch{}finally{checking=false;}
+    }
+    try{
+      await import('./app/'+version+'/app.js');
+      root.removeAttribute('data-loading');
+      startup.hidden=true;
+      checkVersion(true);
+      addEventListener('focus',()=>checkVersion());
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion();});
+    }catch(error){
+      startup.textContent='Marble World could not start.';
+      updateNotice(version,true);
+      console.error(error);
+    }
+  </script>
 </body>
 </html>

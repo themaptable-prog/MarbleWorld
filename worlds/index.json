@@ -1,0 +1,261 @@
+[
+  {
+    "group": "samples",
+    "file": "bends.marbleworld.json",
+    "title": "Midnight Bends",
+    "description": "A downhill U-turn and night scenery.",
+    "pieces": 17
+  },
+  {
+    "group": "samples",
+    "file": "big.marbleworld.json",
+    "title": "Terrace Test",
+    "description": "Over 5,000 pieces with two working runs.",
+    "pieces": 5053
+  },
+  {
+    "group": "samples",
+    "file": "cloud.marbleworld.json",
+    "title": "Cloud Run",
+    "description": "The original two-ramp course.",
+    "pieces": 15
+  },
+  {
+    "group": "samples",
+    "file": "garden.marbleworld.json",
+    "title": "Drop Garden",
+    "description": "Two parallel downhill courses with 24 marbles.",
+    "pieces": 26
+  },
+  {
+    "group": "samples",
+    "file": "junction-works.marbleworld.json",
+    "title": "Junction Works",
+    "description": "Six feeds exercise a split, a merge, a portal pair, a lift and a loop.",
+    "pieces": 480
+  },
+  {
+    "group": "samples",
+    "file": "switchback-park.marbleworld.json",
+    "title": "Switchback Park",
+    "description": "Five gravity-fed returns on the edge of a stepped park.",
+    "pieces": 280
+  },
+  {
+    "group": "samples",
+    "file": "terrace-relay.marbleworld.json",
+    "title": "Terrace Relay",
+    "description": "Four drops with different slopes and their own catches.",
+    "pieces": 144
+  },
+  {
+    "group": "demos",
+    "file": "01-basics.marbleworld.json",
+    "title": "Demo 01 · Straights and simple turns",
+    "description": "Seven short runs through straight bricks, track lengths and corner pieces.",
+    "pieces": 28
+  },
+  {
+    "group": "demos",
+    "file": "02-fall.marbleworld.json",
+    "title": "Demo 02 · Fall-through",
+    "description": "Four shutters.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "03-redirect.marbleworld.json",
+    "title": "Demo 03 · Fall redirect",
+    "description": "Cycles exits.",
+    "pieces": 6
+  },
+  {
+    "group": "demos",
+    "file": "04-dead.marbleworld.json",
+    "title": "Demo 04 · Dead end",
+    "description": "Uphill stop.",
+    "pieces": 2
+  },
+  {
+    "group": "demos",
+    "file": "05-ramp1.marbleworld.json",
+    "title": "Demo 05 · Drop ramp ×1",
+    "description": "Drops 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "06-ramp2.marbleworld.json",
+    "title": "Demo 06 · Drop ramp ×2",
+    "description": "Drops 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "07-ramp3x2.marbleworld.json",
+    "title": "Demo 07 · Long ramp ×3",
+    "description": "3 cells long · drops 2 levels.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "08-steepramp3x3.marbleworld.json",
+    "title": "Demo 08 · Steep ramp 3×3",
+    "description": "Three-cell drop with level ends.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "09-uturn1x2.marbleworld.json",
+    "title": "Demo 09 · U-turn 1×2",
+    "description": "Level return · 2-cell footprint.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "10-uturn1x3.marbleworld.json",
+    "title": "Demo 10 · U-turn 1×3",
+    "description": "Level return · 3-cell footprint.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "11-uturn1x4.marbleworld.json",
+    "title": "Demo 11 · U-turn 1×4",
+    "description": "Level return · 4-cell footprint.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "12-uturnramp1x2.marbleworld.json",
+    "title": "Demo 12 · U-turn ramp 1×2",
+    "description": "Drops 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "13-uturnramp1x3.marbleworld.json",
+    "title": "Demo 13 · U-turn ramp 1×3",
+    "description": "Drops 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "14-rampspiral2x2.marbleworld.json",
+    "title": "Demo 14 · Ramp Spiral 2×2",
+    "description": "Curves down to an open drop.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "15-bumper.marbleworld.json",
+    "title": "Demo 15 · Bumper brick",
+    "description": "Adds forward momentum.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "16-portalin.marbleworld.json",
+    "title": "Demo 16 · Entry portal brick",
+    "description": "Sends to a linked exit portal.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "17-portalout.marbleworld.json",
+    "title": "Demo 17 · Exit portal brick",
+    "description": "Receives and releases marbles.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "18-catchplate.marbleworld.json",
+    "title": "Demo 18 · Catch plate",
+    "description": "2 × 2 funnel with a through-hole.",
+    "pieces": 3
+  },
+  {
+    "group": "demos",
+    "file": "19-catchplatelarge.marbleworld.json",
+    "title": "Demo 19 · Centre-drain catch plate",
+    "description": "3 × 3 funnel with a through-hole.",
+    "pieces": 3
+  },
+  {
+    "group": "demos",
+    "file": "20-elevator.marbleworld.json",
+    "title": "Demo 20 · Elevator brick",
+    "description": "One marble at a time · rises 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "21-looppath.marbleworld.json",
+    "title": "Demo 21 · Loop path",
+    "description": "Same-level exit one row over · rises 2 levels.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "22-splitramp.marbleworld.json",
+    "title": "Demo 22 · Split ramp",
+    "description": "One entry and two lower exits.",
+    "pieces": 5
+  },
+  {
+    "group": "demos",
+    "file": "23-gatheringrampbrick.marbleworld.json",
+    "title": "Demo 23 · Gathering ramp brick",
+    "description": "Two higher entries and a lower side outlet.",
+    "pieces": 6
+  },
+  {
+    "group": "demos",
+    "file": "24-beltbrick.marbleworld.json",
+    "title": "Demo 24 · Conveyor brick",
+    "description": "Powered flat groove.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "25-beltpath.marbleworld.json",
+    "title": "Demo 25 · Conveyor path",
+    "description": "Powered flat path · 2 cells.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "26-beltclimb.marbleworld.json",
+    "title": "Demo 26 · Conveyor climb",
+    "description": "Powered uphill · rises 1 level.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "27-beltturn.marbleworld.json",
+    "title": "Demo 27 · Conveyor climb turn",
+    "description": "Powered uphill quarter turn · rises 1.",
+    "pieces": 4
+  },
+  {
+    "group": "demos",
+    "file": "28-starter.marbleworld.json",
+    "title": "Demo 28 · Marble starter",
+    "description": "Gravity feed.",
+    "pieces": 3
+  },
+  {
+    "group": "demos",
+    "file": "29-droppoint.marbleworld.json",
+    "title": "Demo 29 · Marble drop point",
+    "description": "Drops into open air.",
+    "pieces": 2
+  },
+  {
+    "group": "demos",
+    "file": "30-catch.marbleworld.json",
+    "title": "Demo 30 · Catch bowl",
+    "description": "Collects marbles.",
+    "pieces": 3
+  }
+]

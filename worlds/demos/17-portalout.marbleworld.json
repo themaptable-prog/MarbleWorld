@@ -1,0 +1,154 @@
+{
+  "format": "marble-world",
+  "version": 1,
+  "title": "Demo 17 · Exit portal brick",
+  "description": "Receives and releases marbles.",
+  "world": {
+    "pieces": [
+      {
+        "id": 1,
+        "kind": "portalOut",
+        "x": 0,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "portalIntake": 0,
+        "portalExit": 0
+      },
+      {
+        "id": 2,
+        "kind": "portalIn",
+        "x": -9,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "portalEntry": 0,
+        "portalTo": 1
+      },
+      {
+        "id": 3,
+        "kind": "ramp2",
+        "x": -11,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 4,
+        "kind": "starter",
+        "x": -12,
+        "y": 0,
+        "z": 4,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 4,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 5,
+        "kind": "catch",
+        "x": 1,
+        "y": 0,
+        "z": 3,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      }
+    ],
+    "palette": {},
+    "sets": [
+      {
+        "name": "Glassworks",
+        "marbles": [
+          {
+            "color": "#fa7060",
+            "effect": "plain"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#626ee7",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#ffca55",
+            "effect": "plain"
+          },
+          {
+            "color": "#a7d85e",
+            "effect": "plain"
+          }
+        ]
+      },
+      {
+        "name": "Night Sky",
+        "marbles": [
+          {
+            "color": "#b68ce5",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#f482a9",
+            "effect": "galaxy"
+          }
+        ]
+      },
+      {
+        "name": "Party Pack",
+        "marbles": [
+          {
+            "color": "#ffca55",
+            "effect": "confetti"
+          },
+          {
+            "color": "#56bb76",
+            "effect": "puff"
+          },
+          {
+            "color": "#e58ad1",
+            "effect": "trail"
+          }
+        ]
+      }
+    ],
+    "set": 0,
+    "theme": "clouds",
+    "next": 6
+  }
+}

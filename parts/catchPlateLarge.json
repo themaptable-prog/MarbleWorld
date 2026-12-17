@@ -1,0 +1,27 @@
+{
+  "id": "catchPlateLarge",
+  "label": "Centre-drain catch plate",
+  "detail": "3 × 3 funnel with a through-hole",
+  "color": "#56bb76",
+  "type": "plate",
+  "group": "special",
+  "brick": true,
+  "cells": [
+    [-1,-1,0],
+    [-1,0,0],
+    [-1,1,0],
+    [0,-1,0],
+    [0,0,0],
+    [0,1,0],
+    [1,-1,0],
+    [1,0,0],
+    [1,1,0]
+  ],
+  "ports": [],
+  "plateSize": 3,
+  "mount": [0,0,-1],
+  "drain": [
+    0,
+    0
+  ]
+}

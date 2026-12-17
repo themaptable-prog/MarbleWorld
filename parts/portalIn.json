@@ -1,0 +1,46 @@
+{
+  "id": "portalIn",
+  "label": "Entry portal brick",
+  "detail": "Sends to a linked exit portal",
+  "color": "#626ee7",
+  "group": "special",
+  "brick": true,
+  "type": "portalIn",
+  "cells": [
+    [0,0,0]
+  ],
+  "ports": [
+    {
+      "v": [-0.5,0,0],
+      "heading": 0,
+      "role": "in"
+    },
+    {
+      "v": [0.5,0,0],
+      "heading": 2,
+      "role": "in"
+    }
+  ],
+  "settings": [
+    {
+      "field": "portalEntry",
+      "label": "Entry",
+      "value": 0,
+      "options": [
+        [
+          0,
+          "Start of brick"
+        ],
+        [
+          1,
+          "End of brick"
+        ],
+        [
+          2,
+          "Fall in from above"
+        ]
+      ]
+    }
+  ],
+  "mount": [0,0,-1]
+}

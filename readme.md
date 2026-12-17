@@ -1,11 +1,29 @@
 # Marble World
-[![pages-build-deployment](https://github.com/themaptable-prog/MarbleWorld/actions/workflows/pages/pages-build-deployment/badge.svg?branch=main)](https://github.com/themaptable-prog/MarbleWorld/actions/workflows/pages/pages-build-deployment)
 
-Serve this folder as a static site. For GitHub Pages, place the extracted files in the publishing branch at the repository root. This project uses browser modules, so preview it over HTTP instead of opening the HTML file directly from disk.
+This project uses browser modules. Serve the folder over HTTP for a local preview.
+
+## Publish on GitHub Pages
+
+1. Extract the package into the repository root on its default branch. Include `.github/workflows/pages.yml`.
+2. Under **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**. If the repository already deploys Pages through a workflow, keep one Pages deployer by replacing it with the included workflow or incorporating the index step before its artifact upload.
+3. For the first publish, push to the default branch or run **Publish Marble World** from the Actions tab.
+
+After setup, commit a world JSON to `worlds/submissions/` to add it to the public list. You can use GitHub's web upload. The workflow builds `worlds/index.json` into the same artifact it deploys. A malformed world fails the build with the filename in the log, so the previously published site keeps serving until a corrected build succeeds.
+
+The checked-in index supports local previews and plain static hosting. To regenerate it for those uses, run `node scripts/index-worlds.mjs`.
+
+## Worlds and parts
+
+- **Courses** lists local saves, samples, part demos and published submissions. Search by name or part, filter by group, and sort by name or piece count.
+- **Hide** removes a published world from your list. Open **Hidden** to restore one or all. Local saves have a two-press delete. The current board and the exported files are independent of the list.
+- Put submitted exports in `worlds/submissions/`. The Pages workflow indexes added, renamed and removed files at publish time.
+- **Terrace Relay**, **Switchback Park**, and **Junction Works** contain 144, 280, and 480 pieces with four, five, and six launch points. **Demo 01** combines the straight and simple curved parts. The subsequent numbered demos each focus on one part. Earlier samples remain in the list.
+- Each world is a standalone JSON file. Each part definition lives under `parts/`. After editing a part, run `node scripts/build-parts.mjs` to regenerate the browser's catalogue bundle.
+- The active release lives in a versioned folder under `app/`. To publish an interface update, copy the release folder under its new version name and set the matching version in `index.html` and `version.json`. The update notice offers a fresh page load and device-specific browser instructions.
 
 ## Swapping the interface
 
-Change the `mountInterface` import in `app.js` to point to a different interface module. Keep the same entry point:
+Change the `mountInterface` import in the active release’s `app.js` to point to a different interface module. Keep the same entry point:
 
 ```js
 export function mountInterface(root) {
@@ -36,7 +54,7 @@ In the game, open **View** and select **Orbit** or **Reach fan** under **Action 
 
 To hide an unused marker, tap the end and select **Ignore end**. Turn on **View → Show ignored ends** to see that marker again or use **Restore end**. The ignored flag is saved with the piece and controls its marker. A physically joined end is still displayed as a small dot.
 
-Use **Courses** in the header to open a local save or a sample. **Terrace Test** contains 5,053 pieces and two working runs. Export course files from **Main menu → World** to share them or back them up.
+Use **Courses** in the header to open a world. Export the current board from **Main menu → World** to share it or back it up.
 
 - Choose a part in **Parts** and use **Ends** to pick the end that will attach. Tap a green connection on the board. Tapping a placed end shows green destinations for that piece and also filters Parts. Choose a green destination to move and rotate the placed piece. To add a part instead, pick a card from the filtered list.
 - Configure the part in **Parts** before placing it. On desktop, select a part, move the pointer out of the picker and click the board. Returning to the picker disarms placement until you click the part again. On touch, choose a part and tap the board twice to place it in a free cell, or tap a green connection to snap directly.
@@ -50,7 +68,7 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 - Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows, Q/E and a right-click turn the current view by 90°. The camera pivots around the selected piece, or the visible piece closest to the screen centre when no piece is selected.
 - **View → Camera settings** saves separate inversion controls for left/right and up/down orbit dragging. Left/right inversion starts on and up/down inversion starts off.
 - In a side view, the grid shows height. Free placement on that grid uses the depth of the last piece you interacted with, or the centre of the build at first. Dragging a placed piece stays on its layer. Connection snapping works from any view.
-- **Go to layer** shows five levels in either direction. It recentres after each adjustment. **Visibility** styles parts above and below, unused support bricks, and the optional guides one level up and down.
+- The rightmost slider controls the active build layer. Use its number field for an exact height or tap the layer icon to collapse the slider. Snap connections and mounting seats determine their own placement heights.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.
 
 ## Special parts
@@ -74,13 +92,13 @@ The picker uses the reviewed shapes. Earlier part IDs still load their original 
 
 Click the selected card in **Parts** again to close it and disengage placement. On desktop, if moving back into the picker disarmed placement, clicking the card re-arms it.
 
-## Layer guides and alignment
+## Layers and visibility
 
-Open **Layers** to turn the vertical guides above and below all visible bricks and paths on or off independently. Set their length under **Layers → Visibility**. The switches are view preferences and work with an empty selection.
-
-Turn on **Row / column guides** to extend the selected or previewed part’s grid rows and columns across the board. **Highlight layer** marks other parts that occupy its layer. With an empty selection, **Highlight layer** uses the active build layer. The panel shows the layer used for alignment.
-
-For a local view beneath a piece, select it and open **Height → View below this piece**. This keeps the selected footprint’s tint, outline or visibility settings separate from the global guides.
+- Resize **View** or **Layers** with the corner grip. The grip also accepts arrow keys. Each section opens and closes independently.
+- **Layers → Guides** controls vertical guides above and below parts, guide length, row and column alignment, and top and bottom highlighting. Highlighting follows the selected piece's layer or the active build layer.
+- **Layers → Visibility** sets the style and opacity separately for pieces above, below, and unused support bricks. **Transparent** uses alpha blending. **Dithered** uses the original stippled rendering in WebGL and uses opacity in Canvas 2D.
+- **Layers → Placement plane** offers a solid grid, a grid only, or no plane. **Block below** clips at the active layer floor, **Block above** clips at its ceiling, and **Active layer only** applies both cuts. The adjacent-layer guides have separate styles.
+- In an exact side view, free placement uses the height you click. In angled and top-down views, the slider sets the height for free placement.
 
 ## Rendering large courses
 

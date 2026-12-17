@@ -1,0 +1,309 @@
+{
+  "format": "marble-world",
+  "version": 1,
+  "title": "Cloud Run",
+  "description": "The original two-ramp course.",
+  "world": {
+    "pieces": [
+      {
+        "id": 1,
+        "kind": "starter",
+        "x": -4,
+        "y": -2,
+        "z": 2,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 2,
+        "kind": "straight2",
+        "x": -3,
+        "y": -2,
+        "z": 2,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 3,
+        "kind": "brickCurve",
+        "x": -1,
+        "y": -2,
+        "z": 2,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 4,
+        "kind": "ramp2",
+        "x": -1,
+        "y": -1,
+        "z": 2,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 5,
+        "kind": "brickStraight",
+        "x": -1,
+        "y": 1,
+        "z": 1,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#42c4a3"
+      },
+      {
+        "id": 6,
+        "kind": "brickCurve",
+        "x": -1,
+        "y": 2,
+        "z": 1,
+        "r": 2,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#fa7060"
+      },
+      {
+        "id": 7,
+        "kind": "straight1",
+        "x": 0,
+        "y": 2,
+        "z": 1,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#fa7060"
+      },
+      {
+        "id": 8,
+        "kind": "ramp1",
+        "x": 1,
+        "y": 2,
+        "z": 1,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 9,
+        "kind": "catch",
+        "x": 2,
+        "y": 2,
+        "z": 0,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1
+      },
+      {
+        "id": 10,
+        "kind": "brickStraight",
+        "x": -4,
+        "y": -2,
+        "z": 1,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#fa7060"
+      },
+      {
+        "id": 11,
+        "kind": "brickStraight",
+        "x": -4,
+        "y": -2,
+        "z": 0,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#f99748"
+      },
+      {
+        "id": 12,
+        "kind": "brickStraight",
+        "x": -1,
+        "y": -2,
+        "z": 1,
+        "r": 0,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#9580ec"
+      },
+      {
+        "id": 13,
+        "kind": "brickStraight",
+        "x": -1,
+        "y": -2,
+        "z": 0,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#38b8bf"
+      },
+      {
+        "id": 14,
+        "kind": "brickStraight",
+        "x": -1,
+        "y": 1,
+        "z": 0,
+        "r": 1,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#54c7ed"
+      },
+      {
+        "id": 15,
+        "kind": "brickStraight",
+        "x": -1,
+        "y": 2,
+        "z": 0,
+        "r": 2,
+        "mask": 15,
+        "ignoredPorts": 0,
+        "exits": 15,
+        "ccw": false,
+        "count": 16,
+        "mirrored": false,
+        "dropDirection": -1,
+        "color": "#f99748"
+      }
+    ],
+    "palette": {},
+    "sets": [
+      {
+        "name": "Glassworks",
+        "marbles": [
+          {
+            "color": "#fa7060",
+            "effect": "plain"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#626ee7",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#ffca55",
+            "effect": "plain"
+          },
+          {
+            "color": "#a7d85e",
+            "effect": "plain"
+          }
+        ]
+      },
+      {
+        "name": "Night Sky",
+        "marbles": [
+          {
+            "color": "#b68ce5",
+            "effect": "galaxy"
+          },
+          {
+            "color": "#54c7ed",
+            "effect": "trail"
+          },
+          {
+            "color": "#f482a9",
+            "effect": "galaxy"
+          }
+        ]
+      },
+      {
+        "name": "Party Pack",
+        "marbles": [
+          {
+            "color": "#ffca55",
+            "effect": "confetti"
+          },
+          {
+            "color": "#56bb76",
+            "effect": "puff"
+          },
+          {
+            "color": "#e58ad1",
+            "effect": "trail"
+          }
+        ]
+      }
+    ],
+    "set": 0,
+    "theme": "clouds",
+    "next": 16
+  }
+}

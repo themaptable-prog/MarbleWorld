@@ -1,0 +1,62 @@
+name: Publish Marble World
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marble-world-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Index worlds and package site
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Generate world index
+        run: node scripts/index-worlds.mjs
+
+      - name: Stage the Pages files
+        env:
+          SITE_DIR: ${{ runner.temp }}/marble-world-pages
+        run: |
+          mkdir -p "$SITE_DIR"
+          cp index.html version.json marble.svg marble-world-cover.png .nojekyll "$SITE_DIR/"
+          cp -R app worlds parts "$SITE_DIR/"
+          if [ -f CNAME ]; then
+            cp CNAME "$SITE_DIR/"
+          fi
+
+      - name: Upload indexed site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/marble-world-pages
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish indexed site
+        id: deployment
+        uses: actions/deploy-pages@v4

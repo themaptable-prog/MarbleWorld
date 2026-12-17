@@ -1,0 +1,30 @@
+{
+  "id": "redirect",
+  "label": "Fall redirect",
+  "detail": "Cycles exits",
+  "color": "#9580ec",
+  "group": "bricks",
+  "brick": true,
+  "type": "redirect",
+  "cells": [
+    [0,0,0]
+  ],
+  "ports": [
+    {
+      "v": [-0.5,0,0],
+      "heading": 0
+    },
+    {
+      "v": [0,-0.5,0],
+      "heading": 1
+    },
+    {
+      "v": [0.5,0,0],
+      "heading": 2
+    },
+    {
+      "v": [0,0.5,0],
+      "heading": 3
+    }
+  ]
+}
