@@ -220,7 +220,7 @@ export function createCatalogue(root,filters,canvas,game,{hide,icon,directionLab
         if(chosen&&!kindOptions(chosen).some(variant=>game.catalogueFits(chosen,variant)))chosen=null;
       }
     }
-    const stamp=JSON.stringify([chosen,primary,openPanel,model.playing,model.tool?.kind,model.tool?.r,model.tool?.end,model.world.palette,model.view.rotation,model.view.top,model.view.showIgnored,model.filterEnd,rotateDirection(),variantFor(chosen)]);
+    const stamp=JSON.stringify([chosen,primary,openPanel,model.playing,model.tool?.kind,model.tool?.r,model.tool?.end,model.world.palette,model.view.showIgnored,model.filterEnd,rotateDirection(),variantFor(chosen)]);
     if(!force&&signature===stamp&&(!model.filterEnd||lastWorld===model.revision))return;
     signature=stamp;lastWorld=model.revision;
     filterTarget.hidden=!model.filterEnd;

@@ -45,7 +45,9 @@ Use **Courses** in the header to open a local save or a sample. **Terrace Test**
 - **Spawn / Catch** filters the list to the starter, drop point and catch bowl. Set the drop point’s marble count and choose a straight drop or a direction. Marbles use plain colours and collide when rolling or falling.
 - Turn on **Multi-select** in the bottom dock and tap pieces to select them. Drag a selected piece to move the group. Use the group controls to rotate about the first selection, colour, delete, or copy. After pressing Copy, choose where to place the group.
 - Use the **Paint brush** in Parts. Tap to paint one piece or drag across several. Undo reverts the entire stroke.
-- Right-click the board to rotate right, drag with the right mouse button to turn in either direction, or swipe horizontally with two fingers. Rotation pivots around the last piece you interacted with.
+- Right-drag, Alt-drag, or drag with two fingers to orbit freely. The arrow keys orbit when the board has keyboard focus. Drag empty space, middle-drag, or hold Space and drag to pan. Scroll or pinch to zoom.
+- Open **View → Camera** for the angled, top-down, and four straight-on side views. The dock arrows, Q/E and a right-click turn the current view by 90°. Orbiting and snapping keep the last visible piece you interacted with in focus.
+- In a side view, the grid shows height. Free placement on that grid uses the depth of the last piece you interacted with, or the centre of the build at first. Dragging a placed piece stays on its layer. Connection snapping works from any view.
 - **Go to layer** shows five levels in either direction. It recentres after each adjustment. **Visibility** styles parts above and below, unused support bricks, and the optional guides one level up and down.
 - **Main menu → Dark interface** changes the controls while keeping the course scenery visible.
 

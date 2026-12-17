@@ -1,6 +1,7 @@
 import {gridLoopPath,loopCells} from './loop-layout.js';
 import {trackFrames,unit} from './track-geometry.js';
 import {reviewedLayouts} from './reviewed-layouts.js';
+import {cameraBasis} from './camera.js';
 
 export const colors = [
   '#fa7060','#f99748','#ffca55','#f5e46e','#a7d85e','#56bb76','#42c4a3','#38b8bf','#54c7ed','#5993ef',
@@ -223,11 +224,13 @@ export const rotation = r=>((r%4)+4)%4;
 export function rotate(x,y,r) {
   switch(rotation(r)){case 1:return [-y,x];case 2:return [-x,-y];case 3:return [y,-x];default:return [x,y];}
 }
-export function screenHeading(heading,view){
+export function screenHeading(heading,view,compass=false){
   const [a,b]=edges[heading];
-  const [x,y]=rotate(a,b,view.rotation);
-  const vector=view.top?[x,y]:[(x-y)*.866,(x+y)*.465];
-  return {vector,angle:Math.atan2(vector[1],vector[0])};
+  const {right,forward,rise}=cameraBasis(view);
+  const across=a*right[0]+b*right[1],depth=a*forward[0]+b*forward[1];
+  const vector=[across,compass?depth:depth*rise];
+  // For a connection pointing into the camera axis, use the overhead direction.
+  return {vector,angle:Math.atan2(Math.hypot(...vector)<.01?depth:vector[1],across)};
 }
 export const headingFor=(piece,heading)=>rotation((piece.mirrored?-heading:heading)+piece.r);
 export const isSource=kind=>['starter','drop'].includes(parts[kind].type);

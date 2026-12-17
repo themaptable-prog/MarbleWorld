@@ -1,5 +1,6 @@
 import {parts, colors, clone, clamp, rotation, key, cellsFor, portsFor, portFor, connects, portDisplayState, blocked, snapChoices, rotate, indexes, makePiece, starterWorld, parseWorld, Run, MAX_PARTS, active, worldPoint, isSource, canReplicate, replicateAlong, normalizeSetting, normalizeGuides, guideDefaults, layerGuideDefaults, localShape, compatibleRoles, sideNames} from './world.js';
-import {Board, camera} from './render.js';
+import {Board} from './render.js';
+import {camera,cameraAngles,clampPitch,quarterTurn,wrapYaw} from './camera.js';
 import {sampleCourses} from './courses.js';
 
 export function createGame(canvas, {update, notice, sceneChanged}, storage){
@@ -18,11 +19,15 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   let map=indexes(world.pieces), title=typeof cached?.title==='string'?cached.title:'Cloud Run';
   let saves=loadStorage(libraryKey,[]);
   if(!Array.isArray(saves))saves=[];
-  const view={layer:0,showPlane:true,top:false,rotation:0,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,...layerGuideDefaults,scale:58,panX:0,panY:0,placing:false};
+  const view={layer:0,showPlane:true,cameraMode:'angled',rotation:0,yaw:0,pitch:0,above:'solid',below:'outline',support:'inherit',upperPlane:'off',lowerPlane:'off',connections:false,showIgnored:false,...layerGuideDefaults,scale:58,panX:0,panY:0,placing:false};
   const preferences=cached?.view;
   if(preferences){
     if(Number.isInteger(preferences.layer))view.layer=clamp(preferences.layer,-10000,10000);
-    for(const k of ['showPlane','top','connections','showIgnored','guideUp','guideDown','alignmentGuides','highlightLayer'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    for(const k of ['showPlane','connections','showIgnored','guideUp','guideDown','alignmentGuides','highlightLayer'])if(typeof preferences[k]==='boolean')view[k]=preferences[k];
+    if(['angled','top','side'].includes(preferences.cameraMode))view.cameraMode=preferences.cameraMode;
+    else if(preferences.cameraMode==='free'&&Number.isFinite(preferences.yaw)&&Number.isFinite(preferences.pitch)){
+      view.cameraMode='free';view.yaw=wrapYaw(preferences.yaw);view.pitch=clampPitch(preferences.pitch);
+    }else if(preferences.top===true)view.cameraMode='top';
     if(Number.isInteger(preferences.guideLength))view.guideLength=clamp(preferences.guideLength,1,12);
     if(Number.isInteger(preferences.rotation))view.rotation=rotation(preferences.rotation);
     if(['solid','dim','transparent','outline','hidden'].includes(preferences.above))view.above=preferences.above;
@@ -35,7 +40,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   const endKey=port=>port.piece.id+':'+port.index;
   const armed=()=>!!tool?.armed;
   let multi=false,batch=new Set(),copyGroup=null,groupDrag=null,brush=null,stroke=null;
-  let cameraSwipe=null,touchPair=null;
+  let orbitDrag=null,touchPair=null,cameraAnchor=[0,0,0];
   let attachmentIndex=null,pieceDrag=null,snapSource=null,snapCandidates=[],snapHover=null,snapOwners=null;
   let snapSession=null,inspectSnaps=false,snapNote='',previewReason='';
   let run=null, playing=false, complete=false, dirty=true, frameTime=0, framePending=false;
@@ -55,9 +60,9 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function storeWorld(){
     clearTimeout(persistTimer);
     try{
-      const {layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored,
+      const {layer,showPlane,cameraMode,rotation,yaw,pitch,above,below,support,upperPlane,lowerPlane,connections,showIgnored,
         guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}=view;
-      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,top,rotation,above,below,support,upperPlane,lowerPlane,connections,showIgnored,guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}}));
+      storage.setItem(storageKey,JSON.stringify({world,title,view:{layer,showPlane,cameraMode,rotation,yaw,pitch,above,below,support,upperPlane,lowerPlane,connections,showIgnored,guideUp,guideDown,guideLength,alignmentGuides,highlightLayer}}));
       storageHealthy=true;
     }catch{
       if(storageHealthy)notice('Autosave is unavailable. Export to save a copy.');
@@ -293,7 +298,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       const seat=definition.mount??[0,0,-1];
       const anchor=worldPoint({x:0,y:0,z:0,r:tool.r,mirrored:variant.mirrored},seat);
       x=hit.x-anchor[0];y=hit.y-anchor[1];z=hit.z+(hit.kind==='elevator'?2:1)-anchor[2];
-    }else [x,y]=board.cam.unproject(mouse.x,mouse.y,z).map(Math.round);
+    }else [x,y,z]=board.cam.placement(mouse.x,mouse.y,z,depthAnchor()).map(Math.round);
     const {repeat,repeatEnd,...settings}=variant;
     const piece={...makePiece('preview',kind,x,y,z,tool.r),...settings};
     preview={...placement(piece,variant),stack:!!stack};
@@ -411,39 +416,63 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(tool)touchArmed=false;
     updateUi();requestDraw();deferSave();
   }
-  function setCamera(change,aroundPiece=false){
+  function depthAnchor(){
+    const piece=map.byId.get(focusId);
+    return piece?[piece.x,piece.y,piece.z]:cameraAnchor;
+  }
+  function cameraPivot(){
     const center=[board.width*.5,board.height*.565];
     const before=camera(board.width,board.height,view);
-    const piece=aroundPiece&&map.byId.get(focusId);
-    const points=piece&&localShape(piece).points;
-    const local=points?.[focusSample??Math.floor(points.length/2)]??[0,0,0];
-    const target=piece?worldPoint(piece,local):[...before.unproject(...center,view.layer),view.layer];
-    const projected=piece?before.project(target):center;
-    const pivot=projected[0]>24&&projected[0]<board.width-24&&projected[1]>24&&projected[1]<board.height-24?projected:center;
+    const piece=map.byId.get(focusId);
+    if(piece){
+      const points=localShape(piece).points;
+      const target=worldPoint(piece,points?.[focusSample??Math.floor(points.length/2)]??[0,0,0]);
+      const screen=before.project(target);
+      if(screen[0]>24&&screen[0]<board.width-24&&screen[1]>24&&screen[1]<board.height-24)return {target,screen};
+    }
+    return {target:before.placement(...center,view.layer,depthAnchor()),screen:center};
+  }
+  function setCamera(change,{target,screen}=cameraPivot(),live=false){
     change();touchArmed=false;
     if(board.width&&board.height){
       const updated=camera(board.width,board.height,view).project(target);
-      view.panX+=pivot[0]-updated[0];view.panY+=pivot[1]-updated[1];
+      view.panX+=screen[0]-updated[0];view.panY+=screen[1]-updated[1];
     }
-    updateUi();requestDraw();deferSave();
+    cameraAnchor=target;
+    preview=null;hover=null;
+    if(!live){updateUi();deferSave();}
+    requestDraw();
+  }
+  function orbit(dx,dy,pivot,live=true){
+    const [yaw,pitch]=cameraAngles(view);
+    setCamera(()=>{
+      view.cameraMode='free';
+      view.yaw=wrapYaw(yaw+dx*.008);
+      view.pitch=clampPitch(pitch+dy*.008);
+    },pivot,live);
   }
   function fit(){
     board.size();
     const unit=camera(0,0,{...view,panX:0,panY:0,scale:1});
     let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+    const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
     const measure=point=>{
       const [x,y]=unit.project(point);
       left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+      for(let axis=0;axis<3;axis++){
+        low[axis]=Math.min(low[axis],point[axis]);high[axis]=Math.max(high[axis],point[axis]);
+      }
     };
     for(const piece of world.pieces)for(const [x,y,z] of cellsFor(piece)){
       for(const dx of [-.5,.5])for(const dy of [-.5,.5]){
         measure([x+dx,y+dy,z]);measure([x+dx,y+dy,z+1]);
       }
     }
-    if(!world.pieces.length){measure([-3,-3,view.layer]);measure([3,3,view.layer]);}
+    if(!world.pieces.length)for(const x of [-3,3])for(const y of [-3,3])measure([x,y,view.layer]);
     view.scale=clamp(Math.min((board.width-55)/(right-left+1.4),(board.height-80)/(bottom-top+1.6),100)*.88,5,120);
     view.panX=-(left+right)*view.scale/2;
     view.panY=-(top+bottom)*view.scale/2-board.height*.035;
+    cameraAnchor=low.map((value,axis)=>(value+high[axis])/2);
     requestDraw();
   }
   function projectAfterView(){
@@ -452,6 +481,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     effects.selected=batch;
     effects.moving=groupDrag?batch:null;
     effects.paint=stroke?{color:brush,ids:stroke.ids}:null;
+    view.sliceAnchor=depthAnchor();
     board.draw(world,map,view,run,dragPlan??snapHover??preview,pieceDrag?null:current(),hover,effects);
     if(sceneChanged)sceneChanged(interactionScene(effects));
   }
@@ -470,7 +500,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(dirty){
       const renderer=board.renderer;
       projectAfterView();
-      if(board.renderer!==renderer)updateUi();
+      if(board.renderer!==renderer||orbitDrag?.moved||touchPair?.mode==='orbit')updateUi();
       if(armed()&&mouse&&!touchArmed&&!pointerMoved&&pointers.size===0){
         updatePreview();projectAfterView();updateUi();
       }
@@ -496,8 +526,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     pointers.set(event.pointerId,{start:position,last:position,id});
     if(pointers.size===1){
       pointerMoved=false;dragged=false;
-      cameraSwipe=event.button===2?position:null;
-      panning=(!armed()||playing||spaceHeld||event.button===1)&&!cameraSwipe;
+      orbitDrag=event.button===2||event.button===0&&event.altKey?{pivot:cameraPivot(),moved:false}:null;
+      panning=(!armed()||playing||spaceHeld||event.button===1)&&!orbitDrag;
       if(event.button===0&&!playing&&!spaceHeld&&!event.altKey){
         if(brush){panning=false;stroke={point:position,ids:new Set()};paintStroke(event);}
         if(multi&&(copyGroup||id!=null))panning=false;
@@ -507,8 +537,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       if(groupDrag)endBatchDrag(false);
       const [a,b]=[...pointers.values()].map(p=>p.last);
       pinch={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)};
-      touchPair={start:pinch,last:pinch,mode:''};
-      dragged=true;touchArmed=false;cameraSwipe=null;
+      touchPair={start:pinch,mode:'',pivot:cameraPivot()};
+      dragged=true;touchArmed=false;orbitDrag=null;
     }
   }
   function pointerMove(event){
@@ -518,25 +548,36 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
       const [a,b]=[...pointers.values()].map(p=>p.last);
       const next={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)};
       if(touchPair){
-        const origin=touchPair.start,dx=next.x-origin.x,dy=next.y-origin.y,spread=Math.abs(next.d-origin.d);
+        const origin=touchPair.start,movement=Math.hypot(next.x-origin.x,next.y-origin.y),spread=Math.abs(next.d-origin.d);
         if(!touchPair.mode){
           const bothMoved=[...pointers.values()].every(p=>Math.hypot(p.last.x-p.start.x,p.last.y-p.start.y)>4);
-          if(spread>14&&spread>Math.abs(dx)*.55&&(bothMoved||spread>55))touchPair.mode='pinch';
-          else if(Math.abs(dx)>18&&Math.abs(dx)>Math.abs(dy)*1.4&&(bothMoved||spread<14))touchPair.mode='swipe';
-          else if(Math.abs(dy)>16)touchPair.mode='pan';
+          if(spread>14&&spread>movement*.7)touchPair.mode='pinch';
+          else if(movement>10&&(bothMoved||spread<5))touchPair.mode='orbit';
+          pinch=origin;
         }
-        if(pinch&&(touchPair.mode==='pinch'||touchPair.mode==='pan')){
-          if(touchPair.mode==='pinch')zoom(next.d/(pinch.d||1),pinch.x,pinch.y);
+        if(touchPair.mode==='pinch'){
+          zoom(next.d/Math.max(1,pinch.d),pinch.x,pinch.y);
           view.panX+=next.x-pinch.x;view.panY+=next.y-pinch.y;
+          mouse=null;preview=null;
+        }else if(touchPair.mode==='orbit'){
+          orbit(next.x-pinch.x,next.y-pinch.y,touchPair.pivot);
         }
-        touchPair.last=next;
       }
       pinch=next;pointerMoved=true;requestDraw();return;
     }
     if(pointer&&touchPair)return;
-    if(pointer&&(cameraSwipe||stroke)){
+    if(pointer&&orbitDrag){
+      const previous=orbitDrag.moved?pointer.last:pointer.start;
+      if(orbitDrag.moved||Math.hypot(at.x-previous.x,at.y-previous.y)>4){
+        orbitDrag.moved=true;
+        orbit(at.x-previous.x,at.y-previous.y,orbitDrag.pivot);
+      }
       pointer.last=at;
-      if(stroke)paintStroke(event);
+      return;
+    }
+    if(pointer&&stroke){
+      pointer.last=at;
+      paintStroke(event);
       return;
     }
     if(multi&&copyGroup&&!playing&&board.cam){previewCopy(event,false);return;}
@@ -572,12 +613,11 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(touchPair){
       if(pointers.size)return;
       const pair=touchPair;touchPair=null;pinch=null;
-      const dx=pair.last.x-pair.start.x;
-      if(commit&&pair.mode==='swipe'&&Math.abs(dx)>36)turn(dx<0?-1:1);
       if(commit&&!pair.mode)turn(1);
-    }else if(cameraSwipe){
-      const dx=pointer.last.x-cameraSwipe.x;
-      if(commit)turn(dx<-18?-1:1);
+      if(pair.mode==='orbit')deferSave();
+    }else if(orbitDrag){
+      if(commit&&!orbitDrag.moved&&event.button===2)turn(1);
+      if(orbitDrag.moved)deferSave();
     }else if(stroke){
       if(commit)paintStroke(event);
       finishStroke(commit);
@@ -599,7 +639,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
         }else place();
       }else selectPiece(board.at(at.x,at.y)?.id??null,event.clientX,event.clientY);
     }
-    cameraSwipe=null;dragged=false;panning=false;pointerMoved=false;updateUi();
+    orbitDrag=null;dragged=false;panning=false;pointerMoved=false;updateUi();
   }
   function wheel(event){
     const at=pointerPosition(event);zoom(Math.exp(-event.deltaY*.0015),at.x,at.y);
@@ -737,7 +777,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(!board.cam||!selectPiece(id))return false;
     const piece=current(), at=pointerPosition({clientX,clientY});
     clearConnection();
-    pieceDrag={id,origin:board.cam.unproject(at.x,at.y,piece.z),moved:false};
+    pieceDrag={id,origin:board.cam.unproject(at.x,at.y,piece.z,[piece.x,piece.y,piece.z]),moved:false};
     requestDraw();
     return true;
   }
@@ -746,7 +786,7 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     const piece=current();
     if(!pieceDrag||!piece||playing)return;
     const at=pointerPosition({clientX,clientY});
-    const [x,y]=board.cam.unproject(at.x,at.y,piece.z);
+    const [x,y]=board.cam.unproject(at.x,at.y,piece.z,[piece.x,piece.y,piece.z]);
     const [a,b]=pieceDrag.origin;
     const proposal={...piece,x:piece.x+Math.round(x-a),y:piece.y+Math.round(y-b)};
     const valid=Math.abs(proposal.x)<=10000&&Math.abs(proposal.y)<=10000&&!blocked(proposal,map,new Set([piece.id]));
@@ -1026,8 +1066,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   }
   function previewCopy(event,commit){
     const point=pointerPosition(event);
-    const pivot=copyGroup[0],z=view.layer;
-    const [x,y]=board.cam.unproject(point.x,point.y,z).map(Math.round);
+    const pivot=copyGroup[0];
+    const [x,y,z]=board.cam.placement(point.x,point.y,view.layer,depthAnchor()).map(Math.round);
     const pieces=copyGroup.map(piece=>({...piece,x:piece.x+x-pivot.x,y:piece.y+y-pivot.y,z:piece.z+z-pivot.z}));
     const valid=world.pieces.length+pieces.length<=MAX_PARTS&&canTransform(pieces,new Set());
     dragPlan={piece:pieces[0],pieces,valid};
@@ -1044,12 +1084,13 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
   function beginBatchDrag(id,event){
     if(!batch.has(id)||!board.cam)return;
     const members=batchPieces(),point=pointerPosition(event);
-    groupDrag={members,origin:board.cam.unproject(point.x,point.y,members[0].z)};
+    const {x,y,z}=members[0];
+    groupDrag={members,origin:board.cam.unproject(point.x,point.y,z,[x,y,z])};
   }
   function moveBatchDrag(event){
     if(!groupDrag)return;
     const point=pointerPosition(event),{members,origin}=groupDrag;
-    const [x,y]=board.cam.unproject(point.x,point.y,members[0].z);
+    const first=members[0], [x,y]=board.cam.unproject(point.x,point.y,first.z,[first.x,first.y,first.z]);
     const dx=Math.round(x-origin[0]),dy=Math.round(y-origin[1]);
     const pieces=members.map(piece=>({...piece,x:piece.x+dx,y:piece.y+dy}));
     dragPlan={piece:pieces[0],pieces,valid:canTransform(pieces)};
@@ -1084,7 +1125,22 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     if(commit&&ids.size)edit(()=>{for(const id of ids){const part=map.byId.get(id);if(part)part.color=brush;}});
     requestDraw();
   }
-  function turn(direction){setCamera(()=>{view.rotation=rotation(view.rotation+direction);},true);}
+  function turn(direction){
+    setCamera(()=>{
+      if(view.cameraMode==='free')view.yaw=wrapYaw(view.yaw+direction*quarterTurn);
+      else view.rotation=rotation(view.rotation+direction);
+    });
+  }
+  function setCameraMode(mode,sideRotation){
+    if(!['free','angled','top','side'].includes(mode))return;
+    const [yaw,pitch]=cameraAngles(view);
+    const snap=mode==='side'?sideRotation:view.cameraMode==='free'?Math.round(yaw/quarterTurn-(mode==='angled'?.5:0)):view.rotation;
+    setCamera(()=>{
+      view.cameraMode=mode;
+      if(mode==='free'){view.yaw=wrapYaw(yaw);view.pitch=pitch;}
+      else view.rotation=rotation(snap);
+    });
+  }
 
   function previewHeight(steps){
     const piece=current();
@@ -1224,8 +1280,8 @@ export function createGame(canvas, {update, notice, sceneChanged}, storage){
     setSpaceHeld:value=>{spaceHeld=value;},
     resize:()=>{board.size();requestDraw();},
     resetRun:()=>{clearRun();updateUi();requestDraw();},
-    turnCamera:turn,
-    toggleTop:()=>setCamera(()=>{view.top=!view.top;}),
+    turnCamera:turn,orbitCamera:(dx,dy)=>orbit(dx,dy,cameraPivot(),false),
+    setCameraMode,toggleTop:()=>setCameraMode(view.cameraMode==='top'?'angled':'top'),
     fadeAbove:()=>setViewOption('above',view.above==='transparent'?previousAbove:'transparent'),
     pointerDown,pointerMove,endPointer,wheel,pickAt,selectPiece,toolAt,leaveTool,changeToolVariant,setToolArmed,chooseToolEnd,catalogueFits,catalogueReason,
     toggleMulti,rotateBatch,deleteBatch,colorBatch,startCopy,setBrush,

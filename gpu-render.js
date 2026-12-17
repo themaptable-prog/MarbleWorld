@@ -121,7 +121,9 @@ layout(location=2) in vec4 instance;
 layout(location=3) in vec4 ink;
 layout(location=4) in vec2 finish;
 uniform vec4 screen;
-uniform vec4 camera;
+uniform vec3 screenRight;
+uniform vec3 screenDown;
+uniform vec3 cameraDepth;
 uniform float zoom;
 uniform float depthCenter;
 out vec3 surface;
@@ -131,9 +133,8 @@ vec2 turn(vec2 xy,float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-
 void main(){
   float mirror=finish.x<0.?-1.:1.;
   vec3 p=vec3(turn(vec2(vertex.x,vertex.y*mirror),instance.w),vertex.z)+instance.xyz;
-  vec2 uv=turn(p.xy,camera.x);
-  float depth=camera.y>.5?p.z:(uv.x+uv.y)*.665+p.z*.73;
-  vec2 projected=camera.y>.5?uv:vec2((uv.x-uv.y)*.8660254,(uv.x+uv.y)*.465-p.z*.94);
+  float depth=dot(p,cameraDepth);
+  vec2 projected=vec2(dot(p,screenRight),dot(p,screenDown));
   vec2 pixel=screen.zw+projected*zoom;
   gl_Position=vec4(pixel.x/screen.x*2.-1.,1.-pixel.y/screen.y*2.,-(depth-depthCenter)/35000.,1.);
   surface=vec3(turn(vec2(normal.x,normal.y*mirror),instance.w),normal.z);
@@ -223,7 +224,7 @@ export function createGpu(canvas){
   if(!gl)return null;
   let program;
   try{program=makeProgram(gl);}catch{return null;}
-  const uniforms=Object.fromEntries(['screen','camera','zoom','depthCenter'].map(key=>[key,gl.getUniformLocation(program,key)]));
+  const uniforms=Object.fromEntries(['screen','screenRight','screenDown','cameraDepth','zoom','depthCenter'].map(key=>[key,gl.getUniformLocation(program,key)]));
   const meshes=new Map(), persistent=new Map();
   let staticKey=null,calls=0;
   function objectFor(key,cache){
@@ -298,18 +299,20 @@ export function createGpu(canvas){
     group(grouped,'marble',[...center,0,...rgb(ball.color),1,1,1]);
   }
   return {
-    draw(view,width,height,model,objects,moving,balls,liftHeights){
+    draw(cam,width,height,model,objects,moving,balls,liftHeights){
       if(gl.isContextLost())return false;
       calls=0;
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
       gl.useProgram(program);
-      gl.uniform4f(uniforms.screen,width,height,width*.5+view.panX,height*.565+view.panY);
-      gl.uniform4f(uniforms.camera,view.rotation*pi2,view.top?1:0,0,0);
-      gl.uniform1f(uniforms.zoom,view.scale);
+      gl.uniform4f(uniforms.screen,width,height,cam.cx,cam.cy);
+      gl.uniform3fv(uniforms.screenRight,cam.right);
+      gl.uniform3fv(uniforms.screenDown,cam.down);
+      gl.uniform3fv(uniforms.cameraDepth,cam.toward);
+      gl.uniform1f(uniforms.zoom,cam.scale);
       gl.uniform1f(uniforms.depthCenter,0);
-      const detail=view.scale>=26;
+      const detail=cam.scale>=26;
       if(staticKey!==model){
         const grouped=new Map();
         for(const obj of objects)registerPiece(grouped,obj.piece,obj.color,obj.alpha,detail);

@@ -4,6 +4,7 @@ import {sampleCourses} from './courses.js';
 import {createBuildControls} from './build-controls.js';
 import {bindDragHandle,confirmPress} from './marking-menu.js';
 import {layouts} from './control-layouts.js';
+import {sideViewNames} from './camera.js';
 
 const icons={
   portal:'<circle cx="12" cy="12" r="8"/><path d="M7 12h8m-3-3 3 3-3 3"/>',
@@ -46,7 +47,7 @@ const icons={
   check:'<path d="m5 12 4 4L19 6"/>'
 };
 const svg=(name)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
-const directionLabel=(heading,view)=>'<span class="direction-label" style="--heading:'+screenHeading(heading,view).angle+'rad">'+svg('heading')+sideNames[heading]+'</span>';
+const directionLabel=heading=>'<span class="direction-label" style="--heading:var(--heading-'+heading+',0rad)">'+svg('heading')+sideNames[heading]+'</span>';
 const escapeText=text=>String(text).replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
 const markup=`
   <header class="app-header">
@@ -109,7 +110,17 @@ const markup=`
                   <button id="zoomIn" class="button" data-icon="plus" aria-label="Zoom in"></button>
                   <button id="zoomOut" class="button" data-icon="minus" aria-label="Zoom out"></button>
                 </div>
-                <button id="cameraMode" class="button" data-icon="top">Top-down</button>
+                <label class="panel-select">Camera<select id="cameraMode">
+                  <option value="free">Free orbit</option>
+                  <option value="angled">Angled</option>
+                  <option value="top">Top-down</option>
+                  <optgroup label="Side views">
+                    <option value="side-2">North side</option>
+                    <option value="side-1">East side</option>
+                    <option value="side-0">South side</option>
+                    <option value="side-3">West side</option>
+                  </optgroup>
+                </select></label>
                 <button id="fitBuild" class="button" data-icon="frame">Fit build</button>
                 <label class="panel-check"><input type="checkbox" id="showIgnored"> Show ignored ends</label>
                 <label class="panel-select">Action layout<select id="actionLayout"></select></label>
@@ -469,7 +480,7 @@ export function mountInterface(root){
   });
   function showHelp(){
     const controls=[
-      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Connect from Parts','Choose a part and an end, then tap a green target'],['Snap a placed piece','Tap one of its ends, then choose a green target. The piece moves and rotates with the snap.'],['Inspect a connection','Use Check unavailable ends and tap a grey marker'],['Find parts that fit','Tap a board end to also filter Parts'],['Pan','Drag empty space · Two fingers'],['Zoom','Scroll · Pinch · + / −'],['Rotate view','Q / E · Right-click · Two-finger swipe'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
+      ['Open piece actions','Tap a brick or path'],['Use the action menu','Hold, slide to an action, release'],['Move a piece','Drag it along its layer'],['Change piece height','Drag the Height handle'],['Connect from Parts','Choose a part and an end, then tap a green target'],['Snap a placed piece','Tap one of its ends, then choose a green target. The piece moves and rotates with the snap.'],['Inspect a connection','Use Check unavailable ends and tap a grey marker'],['Find parts that fit','Tap a board end to also filter Parts'],['Pan','Drag empty space · Middle-drag · Space + drag'],['Zoom','Scroll · Pinch · + / −'],['Orbit camera','Right-drag · Alt + drag · Drag with two fingers · Arrow keys on the board'],['Snap camera','Choose an angle or side in View → Camera. Q / E and the dock arrows turn 90°.'],['Multi-select','Select several pieces, then drag or use an action'],['Top-down','T'],['Raise / lower plane','Page Up / Down'],['Frame build','F'],['Rotate part','R'],['Delete selected pieces','Delete'],['Undo / redo','Ctrl or Cmd + Z / Shift + Z'],['Return to Hand','Esc']
     ];
     showDialog('Controls & shortcuts','<dl class="shortcut-list">'+controls.map(([a,b])=>'<dt>'+a+'</dt><dd>'+b+'</dd>').join('')+'</dl>');
   }
@@ -489,7 +500,7 @@ export function mountInterface(root){
     {button:$('layerNumber'),panel:$('layersPanel'),key:'layers'}
   ];
   const panelKey='marble-world.open-panels.1';
-  let uiKey='',layout='orbit',panelState={},dark=false,lastRotate=1;
+  let uiKey='',cameraKey='',layout='orbit',panelState={},dark=false,lastRotate=1;
   try{
     const preference=localStorage.getItem('marble-world.control-layout.1');
     if(Object.hasOwn(layouts,preference))layout=preference;
@@ -536,7 +547,20 @@ export function mountInterface(root){
     const {view,world,playing,complete,run,title,tool,selected,guideLayer,canUndo,canRedo,canPlace,anchored,dragging,snapSource,snapCount,filterEnd,inspectSnaps,snapNote,previewReason,multi,selectedCount,copying,brush,renderer,touchArmed}=model;
     catalogue?.update();
     const label=run?(playing?'Running':complete?'Complete':'Paused')+' · '+run.caught+' caught'+(run.lost?' · '+run.lost+' lost':''):'';
-    const nextKey=JSON.stringify([guideLayer,view.guideUp,view.guideDown,view.alignmentGuides,view.highlightLayer,view.connections,view.showIgnored,view.layer,view.top,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,inspectSnaps,snapNote,previewReason,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
+    const nextCameraKey=[view.cameraMode,view.rotation,view.yaw,view.pitch].join(':');
+    if(cameraKey!==nextCameraKey){
+      cameraKey=nextCameraKey;
+      for(const direction of $('compass').querySelectorAll('[data-direction]')){
+        const heading=Number(direction.dataset.direction);
+        const {vector:[x,y]}=screenHeading(heading,view,true);
+        direction.style.setProperty('--x',(x*44)+'px');
+        direction.style.setProperty('--y',(y*44)+'px');
+        root.style.setProperty('--heading-'+heading,screenHeading(heading,view).angle+'rad');
+      }
+      $('cameraMode').value=view.cameraMode==='side'?'side-'+view.rotation:view.cameraMode;
+      $('compass').setAttribute('aria-label',view.cameraMode==='side'?'World directions · '+sideViewNames[view.rotation]+' side':'World directions');
+    }
+    const nextKey=JSON.stringify([guideLayer,view.guideUp,view.guideDown,view.alignmentGuides,view.highlightLayer,view.connections,view.showIgnored,view.layer,view.cameraMode,view.rotation,view.above,playing,complete,!!run,label,tool?.kind,tool?.armed,snapSource?.picker,filterEnd,inspectSnaps,snapNote,previewReason,selected?.id,canUndo,canRedo,canPlace,anchored,dragging,world.pieces.length,snapSource?.id,snapSource?.index,snapCount,world.set,title,multi,selectedCount,copying,brush,renderer,touchArmed]);
     if(uiKey===nextKey)return;
     uiKey=nextKey;
     $('undo').disabled=!canUndo;$('redo').disabled=!canRedo;$('resetRun').disabled=!run;
@@ -549,12 +573,6 @@ export function mountInterface(root){
     $('endBrush').hidden=!brush||playing;
     $('courseName').textContent=title;
     $('rendererName').textContent=renderer;
-    for(const direction of $('compass').querySelectorAll('[data-direction]')){
-      const {vector:[x,y]}=screenHeading(Number(direction.dataset.direction),view);
-      const length=Math.hypot(x,y)||1;
-      direction.style.setProperty('--x',(x/length*22)+'px');
-      direction.style.setProperty('--y',(y/length*22)+'px');
-    }
     $('connections').setAttribute('aria-pressed',view.connections);$('legend').hidden=!view.connections;
     canvas.classList.toggle('placing',!!tool?.armed&&!playing);canvas.classList.toggle('dragging',dragging);
     $('level').textContent=view.layer;
@@ -566,7 +584,6 @@ export function mountInterface(root){
     $('showIgnored').checked=view.showIgnored;
     $('ignoredLegend').hidden=!view.showIgnored;
     $('fadeAbove').setAttribute('aria-pressed',view.above==='transparent');
-    $('cameraMode').innerHTML=svg(view.top?'isometric':'top')+(view.top?'Isometric':'Top-down');
     const playLabel=playing?'Pause':complete?'Run again':run?'Resume':'Run marbles';
     $('play').innerHTML=svg(playing?'pause':'play')+'<span>'+(playLabel==='Run marbles'?'Run':playLabel)+'</span>';
     $('play').setAttribute('aria-label',playLabel);
@@ -583,7 +600,7 @@ export function mountInterface(root){
       :multi?(selectedCount?'Drag a selected piece to move the group':'Tap pieces to add them to the selection')
       :snapSource?(snapCount?'Choose a green connection · '+snapCount+' available':'No compatible connections · Check unavailable ends for details')
       :previewReason?previewReason
-      :tool?.armed?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Click to place':'Choose a cell, brick top or connection')
+      :tool?.armed?(touchArmed&&canPlace?'Tap again to place':anchored?'Connection aligned · Click to place':view.cameraMode==='side'?'Choose a height and cell in the side view, or snap to a connection':'Choose a cell, brick top or connection')
       :filterEnd?'Parts filtered to the selected connection'
       :selected?parts[selected.kind].label+' · Tap an end to connect · Drag to move'
       :'Tap a piece for actions · Drag empty space to pan';
@@ -621,7 +638,11 @@ export function mountInterface(root){
     });
     for(const id of ['cameraLeft','viewLeft'])bind(id,()=>game.turnCamera(-1));
     for(const id of ['cameraRight','viewRight'])bind(id,()=>game.turnCamera(1));
-    bind('cameraMode',game.toggleTop);bind('fitBuild',game.fit);
+    $('cameraMode').addEventListener('change',event=>{
+      const [mode,side]=event.target.value.split('-');
+      game.setCameraMode(mode,Number(side));
+    });
+    bind('fitBuild',game.fit);
     bind('zoomIn',()=>game.zoom(1.25));bind('zoomOut',()=>game.zoom(.8));
     bind('layerUp',()=>game.setLayer(game.state().view.layer+1));
     bind('layerDown',()=>game.setLayer(game.state().view.layer-1));
@@ -661,6 +682,10 @@ export function mountInterface(root){
       }
       if((event.ctrlKey||event.metaKey)&&name==='y'){event.preventDefault();game.redo();return;}
       if(event.ctrlKey||event.metaKey||event.altKey)return;
+      if(event.target===canvas&&name.startsWith('arrow')){
+        const step={arrowleft:[-14,0],arrowright:[14,0],arrowup:[0,14],arrowdown:[0,-14]}[name];
+        if(step){event.preventDefault();game.orbitCamera(...step);return;}
+      }
       if(name===' '&&event.target?.tagName!=='BUTTON'){event.preventDefault();game.setSpaceHeld(true);}
       if(name==='escape'){if(!menu(false,true)&&!game.cancelConnection())game.selectHand();}
       if(name==='delete'||name==='backspace'){event.preventDefault();if(game.state().multi&&game.state().selectedCount)confirmBatch();else buildControls.deleteSelected();}
